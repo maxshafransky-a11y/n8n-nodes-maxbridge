@@ -34,6 +34,8 @@ const createContinueOnFailItem = (itemIndex: number, error: unknown): INodeExecu
 	},
 });
 
+const isSupportedSchedulePath = (path: string) => /^\/?scheduled-messages\/?(?:\?|$)/.test(path.trim());
+
 const scheduledTime = (value: unknown): number => {
 	if (typeof value !== 'number' && (typeof value !== 'string' || !/^\d+$/.test(value))) return NaN;
 	const time = Number(value);
@@ -53,6 +55,8 @@ export const executeRawApiResource = async (
 		for (let i = 0; i < items.length; i++) {
 			if (context.getNodeParameter('httpMethod', i) !== 'POST' ||
 				!context.getNodeParameter('checkScheduledQueue', i, false)) continue;
+			const path = context.getNodeParameter('path', i, '');
+			if (typeof path !== 'string' || !isSupportedSchedulePath(path)) continue;
 			const failure = new NodeOperationError(getMaxNode(context),
 				'Disable Retry On Fail before using Check Scheduled Queue.', { itemIndex: i });
 			if (context.continueOnFail()) return items.map((_, index) => createContinueOnFailItem(index, failure));
@@ -81,7 +85,7 @@ export const executeRawApiResource = async (
 
 			const normalizedPath = normalizeMaxApiPath(path);
 			const scheduledPost = isScheduledPost(method, normalizedPath);
-			if (scheduledPost && !/^\/?scheduled-messages\/?(?:\?|$)/.test(path.trim())) {
+			if (scheduledPost && !isSupportedSchedulePath(path)) {
 				throw new NodeOperationError(getMaxNode(context),
 					'Use /scheduled-messages with an optional query to preserve scheduling settings.', { itemIndex });
 			}

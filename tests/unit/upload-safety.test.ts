@@ -123,3 +123,21 @@ test('upload failures never expose temporary URL, tokens or binary content', asy
 		for (const secret of secrets) assert.equal(serialized.includes(secret), false);
 	}
 });
+
+test('multipart preserves only safe status and retry information on failure', async () => {
+	const hidden = 'private-attachment-marker';
+	const slot = 'https://upload.example/once?sig=' + hidden;
+	for (const status of [429, 500, undefined]) {
+		const code = status ? hidden : 'ETIMEDOUT';
+		const ctx = { helpers: { httpRequest: async () => {
+			throw { code, message: hidden, response: { status, data: { message: hidden }, headers: { 'x-id': hidden } } };
+		} } };
+		await assert.rejects(maxUploadBinaryRequest(ctx, {}, slot, new FormData()), (error: any) => {
+			assert.equal(error.name, 'NodeApiError');
+			assert.ok(!JSON.stringify(error).includes(hidden));
+			if (status) assert.equal(String(error.httpCode), String(status));
+			else assert.equal(error.errorResponse?.code, 'ETIMEDOUT');
+			return true;
+		});
+	}
+});

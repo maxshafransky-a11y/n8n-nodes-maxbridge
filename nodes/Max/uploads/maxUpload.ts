@@ -1,4 +1,4 @@
-import { toMaxNodeApiError } from '../errors/maxApiError';
+import { extractMaxStatusCode, hasMaxErrorCode, toMaxNodeApiError } from '../errors/maxApiError';
 import { getMaxNode } from '../maxNodeContext';
 import type { IDataObject, IHttpRequestOptions, INode } from 'n8n-workflow';
 
@@ -167,8 +167,13 @@ export const maxUploadBinaryRequest = async (
 			throw new Error('MAX rejected the upload.');
 		}
 		return parsed;
-	} catch {
-		throw toMaxNodeApiError(getMaxNode(context), { message: 'MAX upload failed.' });
+	} catch (error) {
+		// Never forward the signed upload URL or the response payload.
+		const code = ['ETIMEDOUT', 'ESOCKETTIMEDOUT', 'ECONNRESET', 'ECONNABORTED']
+			.find((value) => hasMaxErrorCode(error, value));
+		throw toMaxNodeApiError(getMaxNode(context), {
+			message: 'MAX upload failed.', statusCode: extractMaxStatusCode(error), code,
+		});
 	}
 };
 

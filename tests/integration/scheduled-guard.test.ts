@@ -175,3 +175,11 @@ test('encoded or repeated scheduled delimiters cannot drop scheduling protection
 		assert.equal(f.calls.length,0);
 	}
 });
+
+test('stored queue flag cannot block an unrelated Raw POST batch', async () => {
+	const rows = [{ path: '/messages' }, { path: '/messages?chat_id=-42' }];
+	const f = guard({}, { rows, retry: true });
+	for (const fields of f.fields) fields.checkScheduledQueue = true;
+	await f.run();
+	assert.deepEqual(f.calls.map((call: any) => call.method), ['POST', 'POST']);
+});
