@@ -154,7 +154,11 @@ export const toMaxApiErrorResponse = (error: unknown): JsonObject => {
 	return payload as JsonObject;
 };
 
+// The same failure can cross the transport, attachment retry and action boundaries.
+const localErrors = new WeakSet<NodeApiError>();
+
 export const toMaxNodeApiError = (node: INode, error: unknown): NodeApiError => {
+	if (error instanceof NodeApiError && localErrors.has(error)) return error;
 	const root = asRecord(error);
 	const channelNotify = [error, root?.cause, root?.errorResponse]
 		.flatMap(getNestedErrorRecords)
@@ -163,14 +167,24 @@ export const toMaxNodeApiError = (node: INode, error: unknown): NodeApiError => 
 				(value) => typeof value === 'string' && value.includes('errors.send-message.channel-notify'),
 			),
 		);
+	let safe: NodeApiError;
 	if (channelNotify) {
 		const message = 'MAX channels require notifications. Enable Notify or omit notify in the request.';
-		return new NodeApiError(node, { message }, { message, httpCode: '400' });
+		safe = new NodeApiError(node, { message }, { message, httpCode: '400' });
+	} else if (error instanceof NodeApiError) {
+		// n8n may retain an echoed request in description, context.data or cause.
+		const code = ['attachment.not.ready', 'not.found', 'ETIMEDOUT', 'ESOCKETTIMEDOUT', 'ECONNRESET', 'ECONNABORTED']
+			.find((value) => hasMaxErrorCode(error, value));
+		const httpCode = /^[1-5]\d{2}$/.test(String(error.httpCode)) ? String(error.httpCode) : undefined;
+		const message = httpCode ? `MAX request failed (HTTP ${httpCode}).` : 'MAX request failed.';
+		safe = new NodeApiError(node, code ? { message, code } : { message }, { message, httpCode });
+	} else {
+		const details = getMaxApiErrorDetails(error);
+		safe = new NodeApiError(node, toMaxApiErrorResponse(error), {
+			message: details.message,
+			httpCode: details.httpCode,
+		});
 	}
-	if (error instanceof NodeApiError) return error;
-	const details = getMaxApiErrorDetails(error);
-	return new NodeApiError(node, toMaxApiErrorResponse(error), {
-		message: details.message,
-		httpCode: details.httpCode,
-	});
+	localErrors.add(safe);
+	return safe;
 };

@@ -1,5 +1,39 @@
 const assert = require('node:assert/strict');
 const { maxApiRequest } = require('../../dist/nodes/Max/transport/maxApiRequest.js');
+const { test } = require('node:test');
+const { NodeApiError } = require('n8n-workflow');
+
+test('MAX message refusals are errors for both response formats and both documented false values', async () => {
+	for (const returnFullResponse of [false, true]) {
+		for (const success of [false, 'false']) {
+			const body = { success, code: 'forbidden' };
+			const reply = returnFullResponse ? { statusCode: 200, body } : body;
+			const ctx = { helpers: { httpRequestWithAuthentication: async () => reply } };
+			await assert.rejects(maxApiRequest(ctx, {}, 'DELETE', '/messages', { returnFullResponse }), NodeApiError);
+			assert.equal(await maxApiRequest(ctx, {}, 'DELETE', '/messages', {
+				returnFullResponse, ignoreHttpStatusErrors: true,
+			}), reply);
+		}
+	}
+});
+
+test('wrapped n8n HTTP failures keep their status and retry signal without response contents', async () => {
+	const node = { name: 'MAX', typeVersion: 1, type: 'max' };
+	const { isMaxAttachmentNotReadyError } = require('../../dist/nodes/Max/errors/maxApiError.js');
+	const original = new NodeApiError(node, {
+		isAxiosError: true, message: 'Request failed with status code 409',
+		response: { status: 409, data: { code: 'attachment.not.ready', message: 'private-sample' } },
+	}, { httpCode: '409' });
+	const ctx = { getNode: () => node, helpers: { httpRequestWithAuthentication: async () => { throw original; } } };
+	await assert.rejects(maxApiRequest(ctx, {}, 'POST', '/messages'), (e: any) => {
+		assert.ok(e instanceof NodeApiError);
+		assert.equal(e.httpCode, '409');
+		assert.doesNotMatch(JSON.stringify(e) + String(e), /private-sample/);
+		assert.ok(isMaxAttachmentNotReadyError(e));
+		return true;
+	});
+});
+
 async function run() {
 	let attempts = 0;
 	let reply: any = { success: false, message: 'failed' };
@@ -35,7 +69,6 @@ async function run() {
 	await assert.rejects(request());
 	assert.equal(attempts, 4);
 	attempts = 0;
-	const { NodeApiError } = require('n8n-workflow');
 	const channelError = { code: 'proto.payload', message: 'errors.send-message.channel-notify' };
 	reply = { success: false, ...channelError };
 	failure = undefined;

@@ -84,6 +84,11 @@ const ctx = (params, handler) => ({
 		if (operation === 'getPinned') assert.equal(result[0].json.message, null);
 		if (operation === 'sendAction') assert.equal(result[0].json.action, 'typing_on');
 		if (operation === 'removeMember') assert.equal(result[0].json.userId, '456');
+		if (operation === 'pin' || operation === 'sendAction') {
+			assert.deepEqual(requests.at(-1).body, operation === 'pin'
+				? { message_id: 'mid', notify: true } : { action: 'typing_on' });
+			assert.deepEqual(Object.keys(requests.at(-1).qs ?? {}), []);
+		}
 		assert.equal(requests.at(-1).method, method);
 		assert.equal(requests.at(-1).url, url);
 		assert.deepEqual(result[0].pairedItem, { item: 0 });
@@ -242,6 +247,14 @@ const ctx = (params, handler) => ({
 			ctx({ operation: 'getMembers', chatId: '1', returnAll: true }, () => ({ members: [{ user_id: ++calls }], marker: markers[calls - 1] })), {}, 'chat',
 		), /marker/i);
 		assert.equal(calls, markers.length);
+	}
+	for (const last of [41, '41']) {
+		let calls = 0;
+		await assert.rejects(() => executeAdditionalResource(
+			ctx({ operation: 'getMembers', chatId: '1', returnAll: false, limit: 2 },
+				() => ({ members: [{ user_id: 7 }], marker: ++calls === 1 ? 41 : last })), {}, 'chat',
+		), /marker/i);
+		assert.equal(calls, 2);
 	}
 	let emptyCalls = 0;
 	await assert.rejects(() => executeAdditionalResource(

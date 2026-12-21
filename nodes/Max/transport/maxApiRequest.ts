@@ -194,7 +194,7 @@ export const maxApiRequest = async (
 				requestOptions,
 			);
 			const result = asRecord(options.returnFullResponse ? asRecord(response)?.body : response);
-			if (!options.ignoreHttpStatusErrors && result?.success === false) {
+			if (!options.ignoreHttpStatusErrors && (result?.success === false || result?.success === 'false')) {
 				if (result.message === 'errors.send-message.channel-notify')
 					throw toMaxNodeApiError(getMaxNode(context), { message: result.message });
 				if (options.returnSubscriptionRefusal && method === 'POST' && path === '/subscriptions')

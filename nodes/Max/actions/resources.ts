@@ -224,7 +224,7 @@ export async function executeAdditionalResource(
 							for (const member of members.slice(0, limit - count)) output(member);
 							count += members.length;
 							const next = response.marker ?? undefined;
-							if (ids || count >= limit || next === undefined) break;
+							if (ids || next === undefined) break;
 							if (!members.length || markers.has(String(next)))
 								throw new NodeOperationError(getMaxNode(ctx), 'MAX returned an invalid or repeated member marker. The member list may be incomplete.', { itemIndex: i });
 							markers.add(String(next));

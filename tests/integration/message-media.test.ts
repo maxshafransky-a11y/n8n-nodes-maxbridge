@@ -165,6 +165,15 @@ async function check() {
 	assert.deepEqual(calls[1].body.attachments[1].payload, { token: 'media' });
 	assert.deepEqual(calls[1].body.attachments[2].payload, { token: 'abc' });
 	assert.equal(result.messageId, 'id2');
+	for (const operation of ['edit', 'answerCallback']) {
+		const file = { type: 'file', payload: { token: 'file-token' } };
+		const additionalFields = { attachmentsJson: JSON.stringify([file]) };
+		await run({ operation, updateMessage: true, attachmentsMode: 'replace', additionalFields, ...key });
+		const body = operation === 'edit' ? calls[0].body : calls[0].body.message;
+		assert.equal(body.attachments.length, 2);
+		assert.deepEqual(body.attachments[0], file);
+		assert.equal(body.attachments[1].type, 'inline_keyboard');
+	}
 	const edit = await run({
 		operation: 'edit',
 		attachmentsMode: 'replace',

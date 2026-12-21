@@ -90,13 +90,20 @@ function customPath(ctx: IHookFunctions): void {
 		);
 }
 
+function listenerUrl(ctx: IHookFunctions | IWebhookFunctions): string | undefined {
+	// During delivery only the resource URL accounts for n8n's test listener.
+	if ('getWebhookResourceUrl' in ctx && typeof ctx.getWebhookResourceUrl === 'function')
+		return ctx.getWebhookResourceUrl('default');
+	return ctx.getNodeWebhookUrl?.('default');
+}
+
 function subscriptionState(ctx: IHookFunctions | IWebhookFunctions): IDataObject {
 	const data = savedSubscriptions(ctx);
 	const test = data.testSubscription as IDataObject | undefined;
 	// n8n removes a completed manual listener in internal mode.
 	if (
 		ctx.getMode?.() === 'manual' ||
-		(test?.subscriptionUrl && ctx.getNodeWebhookUrl('default') === test.subscriptionUrl)
+		(test?.subscriptionUrl && listenerUrl(ctx) === test.subscriptionUrl)
 	) {
 		if (!test) data.testSubscription = {};
 		return data.testSubscription as IDataObject;
@@ -393,14 +400,12 @@ export class MaxTrigger implements INodeType {
 		try {
 			const manual = normalizeMaxWebhookSecret(triggerField(this, 'webhookSecret'));
 			const state = typeof this.getWorkflowStaticData === 'function' ? subscriptionState(this) : undefined;
+			const sameListener = !!state?.subscriptionUrl && state.subscriptionUrl === listenerUrl(this);
 			const webhookSecret =
-				manual ?? (typeof state?.generatedSecret === 'string' && state.subscriptionUrl &&
-					state.subscriptionUrl === this.getNodeWebhookUrl('default') ? state.generatedSecret : '');
+				manual ?? (typeof state?.generatedSecret === 'string' && sameListener ? state.generatedSecret : '');
 			const headerData = this.getHeaderData();
 			// Only existing 0.1.5 subscriptions may have been created without a secret.
-			const legacy = !webhookSecret && !state?.removalPending && state?.subscriptionUrl && state.manualSecret === undefined &&
-				typeof this.getNodeWebhookUrl === 'function' &&
-				state.subscriptionUrl === this.getNodeWebhookUrl('default');
+			const legacy = !webhookSecret && !state?.removalPending && sameListener && state?.manualSecret === undefined;
 			if ((!webhookSecret && state && !legacy) || !hasValidMaxWebhookSecret(webhookSecret, headerData)) {
 				const response = this.getResponseObject();
 				response.status(401);

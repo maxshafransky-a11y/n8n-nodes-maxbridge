@@ -133,6 +133,31 @@ test('version 2 rejects an invalid selected path before registration', async () 
 	await assert.rejects(trigger.webhookMethods.default.create.call(ctx), /path/i);
 });
 
+test('manual delivery uses the actual test URL and never accepts a production URL instead', async () => {
+	const trigger = new MaxTrigger();
+	const prod = 'https://host/webhook/id/webhook';
+	const listener = 'https://host/webhook-test/id/webhook';
+	for (const typeVersion of [1, 2]) {
+		const state = { testSubscription: { subscriptionUrl: listener, generatedSecret: 'test-only' } };
+		let activeUrl = listener;
+		let header = 'test-only';
+		const ctx = {
+			getNode: () => ({ typeVersion }), getMode: () => 'manual',
+			getWorkflowStaticData: () => state, getNodeParameter: (_: string, d: any) => d,
+			getNodeWebhookUrl: () => prod, getWebhookResourceUrl: () => activeUrl,
+			getBodyData: () => ({ update_type: 'message_created' }),
+			getHeaderData: () => ({ 'x-max-bot-api-secret': header }),
+			getResponseObject: () => ({ status: (s: number) => assert.equal(s, 401), json: () => {} }),
+		};
+		assert.ok((await trigger.webhook.call(ctx)).workflowData);
+		header = 'wrong';
+		assert.equal((await trigger.webhook.call(ctx)).noWebhookResponse, true);
+		header = 'test-only';
+		activeUrl = prod;
+		assert.equal((await trigger.webhook.call(ctx)).noWebhookResponse, true);
+	}
+});
+
 test('webhook URL expressions resolve for both versions', () => {
 	for (const version of [1, 2]) {
 		const params = version === 1 ? { webhookPath: 'max/orders-1' } : { additionalFields: { webhookPath: 'max/orders-1' } };

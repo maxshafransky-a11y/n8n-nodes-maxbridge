@@ -29,7 +29,7 @@ The [MAX API](https://dev.max.ru/docs-api) uses API2. The package supplies the v
 
 **Use Custom Base URL** overrides the selection. Set **Base URL** only to a trusted HTTPS server that may receive your bot token. Custom endpoints never use automatic fallback. Unrelated hosts use the instance's trust store.
 
-The node does not switch domains after a timeout, connection reset, HTTP error, expired certificate or hostname mismatch. HTTP 429 allows three retries on the same host after 1, 2 and 4 seconds, except when creating a scheduled post. The node makes no automatic HTTP 429 retry for `POST /scheduled-messages`. The node reports an explicit `success: false` from MAX as an error.
+The node does not switch domains after a timeout, connection reset, HTTP error, expired certificate or hostname mismatch. HTTP 429 allows three retries on the same host after 1, 2 and 4 seconds, except when creating a scheduled post. The node makes no automatic HTTP 429 retry for `POST /scheduled-messages`. The node reports both `{"success":false}` and `{"success":"false"}` from MAX as errors, even for HTTP 200. For HTTP failures wrapped by n8n, the node keeps the status and retry signals and omits the server response body.
 
 ## MAX Bridge
 
@@ -51,7 +51,7 @@ The node does not switch domains after a timeout, connection reset, HTTP error, 
 
 For a visible confirmation on a text-only message, choose **Message → Answer Callback**. Use `{{ $json.callback.callback_id }}` for **Callback ID**, enable **Update Message**, set **Text** to `Confirmed` and choose **Remove All** to remove the buttons. This also clears any media. Check the message ID, sender and callback payload before acting. A notification alone is temporary.
 
-A message can contain up to 12 attachments including the keyboard. Combine images and videos. A single file, audio clip or location can have a keyboard. A sticker must be sent alone. Existing **Binary Property**, **Binary Type** and **Attachments (JSON)** fields remain available. You can also pass `{{ [$json.attachment] }}` from **Upload → Upload and Return Attachment** to **Attachments (JSON)**. An explicit JSON array on an edit still replaces attachments, even when the visual editor defaults to **Keep Unchanged**.
+A message can contain up to 12 attachments including the keyboard. Combine images and videos. A single file, audio clip or location can have a keyboard. A sticker must be sent alone. Existing **Binary Property**, **Binary Type** and **Attachments (JSON)** fields remain available. You can also pass `{{ [$json.attachment] }}` from **Upload → Upload and Return Attachment** to **Attachments (JSON)**. An explicit JSON array on an edit still replaces attachments, even when the visual editor defaults to **Keep Unchanged**. For **Edit** and **Answer Callback**, **Replace** combines the supplied JSON attachments and the visual editor entries into one replacement list. Clear the JSON field to use only the visual entries. Supply a keyboard in just one place.
 
 **File captions are optional.** In Send, Edit and Answer Callback, use `{{ $json.caption }}` in **Text**. A missing value, `null` or any other non-string leaves the caption out of the request, as in 0.1.5. To display a number such as zero, use `{{ String($json.caption ?? '') }}`.
 
