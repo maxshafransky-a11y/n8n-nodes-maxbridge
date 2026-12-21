@@ -183,3 +183,25 @@ test('stored queue flag cannot block an unrelated Raw POST batch', async () => {
 	await f.run();
 	assert.deepEqual(f.calls.map((call: any) => call.method), ['POST', 'POST']);
 });
+
+for (const path of ['./scheduled-messages', 'https://platform-api.max.ru/scheduled-messages',
+	'https://platform-api2.max.ru/scheduled-messages', '/x/../scheduled-messages', '/%73cheduled-messages',
+	'/scheduled-messages%2F', '/scheduled-messages//']) {
+	test('mixed retry batches reject scheduled alias before earlier writes: ' + path, async () => {
+		for (const first of ['/scheduled-messages', '/messages']) for (const flag of [true, false]) {
+			for (const keep of [false, true]) {
+				const f = guard({ messages: [] }, { retry: true, continue: keep, rows: [
+					{ path: first, checkScheduledQueue: false, idempotencyKey: '' }, { path },
+				] });
+				// Expressions can return different flags and paths for each row.
+				f.fields[1].checkScheduledQueue = flag;
+				if (keep) {
+					const rows = (await f.run())[0];
+					assert.equal(rows.length, 2);
+					for (const row of rows) assert.ok(row.json.error);
+				} else await assert.rejects(f.run(), /scheduled-messages|Retry On Fail/);
+				assert.equal(f.calls.length, 0);
+			}
+		}
+	});
+}
