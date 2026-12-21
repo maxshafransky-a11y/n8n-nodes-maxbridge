@@ -1,5 +1,26 @@
 import type { INodeProperties } from 'n8n-workflow';
 
+import { attachmentsField, attachmentsModeField, keyboardFields } from './MediaDescription';
+
+const send = { show: { resource: ['message'], operation: ['send'] } };
+const edit = { show: { resource: ['message'], operation: ['edit'] } };
+const answer = { show: { resource: ['message'], operation: ['answerCallback'], updateMessage: [true] } };
+const replaceOnEdit = { show: { ...edit.show, attachmentsMode: ['replace'] } };
+const replaceOnAnswer = { show: { ...answer.show, attachmentsMode: ['replace'] } };
+
+const sendAttachments = attachmentsField(send);
+const sendAttachmentFields = (sendAttachments.options as Array<{ values: INodeProperties[] }>)[0].values;
+const sendBinaryField = sendAttachmentFields.find((field) => field.name === 'binaryPropertyName');
+if (sendBinaryField) sendBinaryField.hint = 'Enter the binary field name. Put expressions inside Input Binary Field, not on the whole Attachments collection.';
+
+// n8n evaluates hide conditions independently. A stored callback flag must not hide Send or Edit fields.
+function messageFields(field: INodeProperties): INodeProperties[] {
+	return [
+		{ ...field, displayOptions: { show: { resource: ['message'], operation: ['send', 'edit'] } } },
+		{ ...field, displayOptions: answer },
+	];
+}
+
 export const messageDescription: INodeProperties[] = [
 	{
 		displayName: 'Operation',
@@ -16,6 +37,7 @@ export const messageDescription: INodeProperties[] = [
 			{ name: 'Delete', value: 'delete', action: 'Delete a message' },
 			{ name: 'Edit', value: 'edit', action: 'Edit a message' },
 			{ name: 'Get', value: 'get', action: 'Get a message' },
+			{ name: 'Get Many', value: 'getAll', action: 'Get many messages' },
 			{ name: 'Send', value: 'send', action: 'Send a message' },
 		],
 		default: 'send',
@@ -102,9 +124,17 @@ export const messageDescription: INodeProperties[] = [
 				operation: ['answerCallback'],
 			},
 		},
-		description: 'One-time notification text shown to the user for the callback answer',
+		description: 'Temporary notification. To show a lasting confirmation, enable Update Message and set Text.',
 	},
 	{
+		displayName: 'Update Message',
+		name: 'updateMessage',
+		type: 'boolean',
+		default: true,
+		displayOptions: { show: { resource: ['message'], operation: ['answerCallback'] } },
+		description: 'Whether to change the original message. Set Text to confirm the action and choose Remove All to clear the buttons and other attachments.',
+	},
+	...messageFields({
 		displayName: 'Text',
 		name: 'text',
 		type: 'string',
@@ -112,43 +142,35 @@ export const messageDescription: INodeProperties[] = [
 			rows: 4,
 		},
 		default: '',
-		displayOptions: {
-			show: {
-				resource: ['message'],
-				operation: ['send', 'edit', 'answerCallback'],
-			},
-		},
-		description: 'Message text',
-	},
-	{
+		hint: 'File captions are optional. Over 4000 characters in Send? Enable Additional Fields → Split Long Text.',
+		description: 'Only strings are sent as text. Send keeps the original format in one message by default. Split parts use plain text.',
+	}),
+	...messageFields({
 		displayName: 'Format',
 		name: 'format',
 		type: 'options',
-		displayOptions: {
-			show: {
-				resource: ['message'],
-				operation: ['send', 'edit', 'answerCallback'],
-			},
-		},
 		options: [
 			{ name: 'HTML', value: 'html' },
 			{ name: 'Markdown', value: 'markdown' },
+			{ name: 'Plain Text', value: 'plain' },
 		],
 		default: 'markdown',
 		description: 'Text formatting mode',
-	},
-	{
+	}),
+	sendAttachments,
+	...keyboardFields(send),
+	attachmentsModeField(edit),
+	attachmentsField(replaceOnEdit),
+	...keyboardFields(replaceOnEdit),
+	attachmentsModeField(answer),
+	attachmentsField(replaceOnAnswer),
+	...keyboardFields(replaceOnAnswer),
+	...messageFields({
 		displayName: 'Additional Fields',
 		name: 'additionalFields',
 		type: 'collection',
 		default: {},
 		placeholder: 'Add field',
-		displayOptions: {
-			show: {
-				resource: ['message'],
-				operation: ['send', 'edit', 'answerCallback'],
-			},
-		},
 		options: [
 			{
 				displayName: 'Attachment Retry Base Delay',
@@ -169,8 +191,7 @@ export const messageDescription: INodeProperties[] = [
 					minValue: 0,
 				},
 				default: 5,
-				description:
-					'How many times to retry after attachment.not.ready when sending attached media',
+				description: 'How many times to retry after attachment.not.ready when sending attached media',
 			},
 			{
 				displayName: 'Attachments (JSON)',
@@ -178,6 +199,27 @@ export const messageDescription: INodeProperties[] = [
 				type: 'json',
 				default: '[]',
 				description: 'Attachments array ready for MAX NewMessageBody',
+			},
+			{
+				displayName: 'Binary Property',
+				name: 'binaryProperty',
+				type: 'string',
+				default: '',
+				description: 'Input binary property to upload and attach',
+				displayOptions: { show: { '/operation': ['send'] } },
+			},
+			{
+				displayName: 'Binary Type',
+				name: 'binaryType',
+				type: 'options',
+				default: 'file',
+				options: [
+					{ name: 'Audio', value: 'audio' },
+					{ name: 'File', value: 'file' },
+					{ name: 'Image', value: 'image' },
+					{ name: 'Video', value: 'video' },
+				],
+				displayOptions: { show: { '/operation': ['send'] } },
 			},
 			{
 				displayName: 'Disable Link Preview',
@@ -192,6 +234,13 @@ export const messageDescription: INodeProperties[] = [
 				description: 'Whether to disable link previews for send operations',
 			},
 			{
+				displayName: 'Forward Message ID',
+				name: 'forwardMessageId',
+				type: 'string',
+				default: '',
+				displayOptions: { show: { '/operation': ['send'] } },
+			},
+			{
 				displayName: 'Link (JSON)',
 				name: 'linkJson',
 				type: 'json',
@@ -203,8 +252,70 @@ export const messageDescription: INodeProperties[] = [
 				name: 'notify',
 				type: 'boolean',
 				default: true,
-				description: 'Whether MAX should notify recipients about the message',
+				description: 'Whether MAX should notify recipients about the message. Leave enabled for channels.',
 			},
+			{
+				displayName: 'Reply To Message ID',
+				name: 'replyToMessageId',
+				type: 'string',
+				default: '',
+				displayOptions: { show: { '/operation': ['send'] } },
+			},
+			{
+				displayName: 'Require File',
+				name: 'requireFile',
+				type: 'boolean',
+				default: false,
+				displayOptions: { show: { '/operation': ['send'] } },
+				description: 'Whether to require an image, video, audio, or file before sending',
+			},
+			{
+				displayName: 'Split Long Text',
+				name: 'splitLongText',
+				type: 'boolean',
+				default: false,
+				displayOptions: { show: { '/operation': ['send'] } },
+				hint: 'Turn off Retry On Fail to avoid duplicate parts. Split parts use plain text.',
+				description:
+					'Whether to split text above 4000 UTF-16 units, with media on the first part and the inline keyboard on the last',
+			},
+		],
+	}),
+	{
+		displayName: 'Chat ID',
+		name: 'chatId',
+		type: 'string',
+		required: true,
+		default: '',
+		displayOptions: { show: { resource: ['message'], operation: ['getAll'] } },
+	},
+	{
+		displayName: 'Return All',
+		name: 'returnAll',
+		type: 'boolean',
+		default: false,
+		description: 'Whether to return all results or only up to a given limit',
+		displayOptions: { show: { resource: ['message'], operation: ['getAll'] } },
+	},
+	{
+		displayName: 'Limit',
+		name: 'limit',
+		type: 'number',
+		description: 'Max number of results to return',
+		default: 50,
+		typeOptions: { minValue: 1 },
+		displayOptions: { show: { resource: ['message'], operation: ['getAll'], returnAll: [false] } },
+	},
+	{
+		displayName: 'Filters',
+		name: 'filters',
+		type: 'collection',
+		default: {},
+		placeholder: 'Add Filter',
+		displayOptions: { show: { resource: ['message'], operation: ['getAll'] } },
+		options: [
+			{ displayName: 'Newer Than', name: 'after', type: 'dateTime', default: '' },
+			{ displayName: 'Older Than', name: 'before', type: 'dateTime', default: '' },
 		],
 	},
 ];

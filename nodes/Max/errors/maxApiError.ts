@@ -67,11 +67,23 @@ export interface MaxApiErrorDetails {
 }
 
 export const extractMaxErrorCode = (error: unknown): string | undefined => {
-	return extractStringProperty(getNestedErrorRecords(error), 'code');
+	return (
+		extractStringProperty(getNestedErrorRecords(error), 'code') ??
+		extractStringProperty(getNestedErrorRecords(asRecord(error)?.cause), 'code') ??
+		extractStringProperty(getNestedErrorRecords(asRecord(error)?.errorResponse), 'code')
+	);
 };
 
 export const extractMaxErrorMessage = (error: unknown): string => {
 	if (error instanceof Error && error.message) {
+		// Only echo field names from a fixed vocabulary. A server may include private input in its text.
+		if (/^Request failed with status code \d{3}$/i.test(error.message)) {
+			const detail = getNestedErrorRecords(error).slice(1).find(record =>
+				typeof record.message === 'string' &&
+				/^(?:bad|invalid|missing) (?:chat_id|user_id|message_id|callback_id|scheduled_at|text|attachments)$/i.test(record.message),
+			);
+			if (detail) return `${error.message}: ${detail.message}`;
+		}
 		return error.message;
 	}
 
@@ -95,8 +107,7 @@ export const extractMaxErrorMessage = (error: unknown): string => {
 export const extractMaxStatusCode = (error: unknown): number | undefined => {
 	const nestedRecords = getNestedErrorRecords(error);
 	return (
-		extractNumericProperty(nestedRecords, 'statusCode') ??
-		extractNumericProperty(nestedRecords, 'status')
+		extractNumericProperty(nestedRecords, 'statusCode') ?? extractNumericProperty(nestedRecords, 'status')
 	);
 };
 
@@ -112,14 +123,18 @@ export const getMaxApiErrorDetails = (error: unknown): MaxApiErrorDetails => {
 	};
 };
 
-export const isMaxAttachmentNotReadyError = (error: unknown): boolean => {
-	const code = extractMaxErrorCode(error);
-	if (code === 'attachment.not.ready') {
-		return true;
-	}
-
-	return extractMaxErrorMessage(error).includes('attachment.not.ready');
+export const hasMaxErrorCode = (error: unknown, code: string): boolean => {
+	const records = getNestedErrorRecords(error);
+	return [
+		...records,
+		...getNestedErrorRecords(asRecord(error)?.cause),
+		...getNestedErrorRecords(asRecord(error)?.errorResponse),
+		...getNestedErrorRecords(asRecord(error)?.context),
+	].some((record) => record.code === code);
 };
+
+export const isMaxAttachmentNotReadyError = (error: unknown): boolean =>
+	hasMaxErrorCode(error, 'attachment.not.ready');
 
 export const toMaxApiErrorResponse = (error: unknown): JsonObject => {
 	const details = getMaxApiErrorDetails(error);
@@ -130,6 +145,7 @@ export const toMaxApiErrorResponse = (error: unknown): JsonObject => {
 	if (details.code) {
 		payload.code = details.code;
 	}
+	if (isMaxAttachmentNotReadyError(error)) payload.code = 'attachment.not.ready';
 
 	if (details.statusCode) {
 		payload.statusCode = details.statusCode;
@@ -139,6 +155,19 @@ export const toMaxApiErrorResponse = (error: unknown): JsonObject => {
 };
 
 export const toMaxNodeApiError = (node: INode, error: unknown): NodeApiError => {
+	const root = asRecord(error);
+	const channelNotify = [error, root?.cause, root?.errorResponse]
+		.flatMap(getNestedErrorRecords)
+		.some((record) =>
+			[record.message, record.description, record.body, record.data, record.error].some(
+				(value) => typeof value === 'string' && value.includes('errors.send-message.channel-notify'),
+			),
+		);
+	if (channelNotify) {
+		const message = 'MAX channels require notifications. Enable Notify or omit notify in the request.';
+		return new NodeApiError(node, { message }, { message, httpCode: '400' });
+	}
+	if (error instanceof NodeApiError) return error;
 	const details = getMaxApiErrorDetails(error);
 	return new NodeApiError(node, toMaxApiErrorResponse(error), {
 		message: details.message,

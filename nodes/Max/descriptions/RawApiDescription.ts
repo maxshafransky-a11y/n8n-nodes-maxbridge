@@ -71,6 +71,35 @@ export const rawApiDescription: INodeProperties[] = [
 		description: 'JSON request body',
 	},
 	{
+		displayName: 'Idempotency Key',
+		name: 'idempotencyKey',
+		type: 'string',
+		default: '',
+		displayOptions: {
+			show: {
+				resource: ['rawApi'],
+				httpMethod: ['POST'],
+				path: [{ _cnd: { regex: '^\\s*/?scheduled-messages/?(?:\\?|\\s*$)' } }],
+			},
+		},
+		description: 'Optional UUID v4 for one scheduled post. Check the queue before retrying, even with the same key. A retry can create a duplicate.',
+	},
+	{
+		displayName: 'Check Scheduled Queue',
+		name: 'checkScheduledQueue',
+		type: 'boolean',
+		default: false,
+		displayOptions: {
+			show: {
+				resource: ['rawApi'],
+				httpMethod: ['POST'],
+				path: [{ _cnd: { regex: '^\\s*/?scheduled-messages/?(?:\\?|\\s*$)' } }],
+			},
+		},
+		description:
+			'Whether to stop if the chat already has a post at this time or its queue cannot be checked. Requires admin access, one chat_id in Query or the path and Retry On Fail off. Run one writer per chat.',
+	},
+	{
 		displayName: 'Return Full Response',
 		name: 'returnFullResponse',
 		type: 'boolean',

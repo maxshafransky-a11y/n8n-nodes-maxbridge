@@ -1,22 +1,27 @@
+import { createHash } from 'crypto';
 import type {
 	IDataObject,
 	IHookFunctions,
 	INode,
 	INodeExecutionData,
+	INodeProperties,
 	INodeType,
 	INodeTypeDescription,
 	IWebhookFunctions,
 	IWebhookResponseData,
 } from 'n8n-workflow';
-import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
+import { NodeConnectionTypes, NodeOperationError, randomString } from 'n8n-workflow';
 
-import { toMaxNodeApiError } from '../Max/errors/maxApiError';
+import { hasMaxErrorCode, toMaxNodeApiError } from '../Max/errors/maxApiError';
 import type { MaxApiCredentialsShape } from '../Max/transport/maxApiRequest';
 import { maxApiRequest } from '../Max/transport/maxApiRequest';
 import {
 	buildMaxSubscriptionBody,
 	findMaxSubscriptionByUrl,
 	hasValidMaxWebhookSecret,
+	matchesSubscription,
+	normalizeMaxWebhookSecret,
+	UPDATE_TYPES,
 	normalizeMaxTriggerEvent,
 } from './triggerHelpers';
 
@@ -39,23 +44,154 @@ const getMaxTriggerNode = (context: { getNode?: () => INode }): INode => {
 	return FALLBACK_TRIGGER_NODE;
 };
 
-const clearStoredSubscription = (staticData: IDataObject): void => {
-	delete staticData[TRIGGER_STATIC_SUBSCRIPTION_URL];
+function triggerField(ctx: IHookFunctions | IWebhookFunctions, field: 'webhookPath' | 'webhookSecret'): string {
+	if ((getMaxTriggerNode(ctx).typeVersion ?? 1) < 2) return ctx.getNodeParameter(field, '') as string;
+	const additional = ctx.getNodeParameter('additionalFields', {}) as IDataObject;
+	return (additional[field] ?? '') as string;
+}
+
+function triggerEvents(ctx: IHookFunctions | IWebhookFunctions): string[] {
+	const field = getMaxTriggerNode(ctx).typeVersion >= 2 ? 'events' : 'updateTypes';
+	return ctx.getNodeParameter(field, []) as string[];
+}
+
+const webhookPathField: INodeProperties = {
+	displayName: 'Webhook Path',
+	name: 'webhookPath',
+	type: 'string',
+	default: '',
+	placeholder: 'max/orders-1',
+	noDataExpression: true,
+	description: 'Unique path after the n8n webhook prefix. Leave empty to keep the automatic URL. Use a separate path for each trigger.',
 };
+
+const webhookSecretField: INodeProperties = {
+	displayName: 'Webhook Secret',
+	name: 'webhookSecret',
+	type: 'string',
+	typeOptions: { password: true },
+	default: '',
+	description: 'Secret expected in the X-Max-Bot-Api-Secret header. Leave empty to generate one for a new subscription.',
+};
+
+const clearStoredSubscription = (staticData: IDataObject): void => {
+	// n8n can delete and re-create a listener during a restart.
+	if (staticData.generatedSecret) staticData.generatedSecretUrl = staticData[TRIGGER_STATIC_SUBSCRIPTION_URL];
+	delete staticData[TRIGGER_STATIC_SUBSCRIPTION_URL];
+	delete staticData.manualSecret;
+	delete staticData.secretHash;
+};
+function customPath(ctx: IHookFunctions): void {
+	const path = triggerField(ctx, 'webhookPath');
+	if (path && !/^[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(path))
+		throw new NodeOperationError(
+			getMaxTriggerNode(ctx),
+			'Use a webhook path like max/orders-1. Only letters, numbers, underscores, hyphens and slashes between segments are allowed.',
+		);
+}
+
+function subscriptionState(ctx: IHookFunctions | IWebhookFunctions): IDataObject {
+	const data = savedSubscriptions(ctx);
+	const test = data.testSubscription as IDataObject | undefined;
+	// n8n removes a completed manual listener in internal mode.
+	if (
+		ctx.getMode?.() === 'manual' ||
+		(test?.subscriptionUrl && ctx.getNodeWebhookUrl('default') === test.subscriptionUrl)
+	) {
+		if (!test) data.testSubscription = {};
+		return data.testSubscription as IDataObject;
+	}
+	return data;
+}
+
+function savedSubscriptions(ctx: IHookFunctions | IWebhookFunctions): IDataObject {
+	// n8n keys node data by display name. Keep both listeners stable across a rename.
+	const data = ctx.getWorkflowStaticData('node');
+	const node = ctx.getNode?.();
+	const workflowId = ctx.getWorkflow?.().id;
+	const credentialId = node?.credentials?.maxApi?.id;
+	if (!workflowId || !node?.id || !credentialId) return data;
+	const global = ctx.getWorkflowStaticData('global');
+	const identity = JSON.stringify([workflowId, node.id, credentialId]);
+	const key = 'maxBridge:' + createHash('sha256').update(identity).digest('hex');
+	if (!global[key]) {
+		const saved: IDataObject = {};
+		for (const field of ['subscriptionUrl', 'generatedSecret', 'generatedSecretUrl', 'manualSecret', 'secretHash', 'testSubscription', 'removalPending']) {
+			if (data[field] !== undefined) {
+				saved[field] = data[field];
+				delete data[field];
+			}
+		}
+		global[key] = saved;
+	}
+	return global[key] as IDataObject;
+}
+
+const occupiedPath = (ctx: IHookFunctions) =>
+	new NodeOperationError(
+		getMaxTriggerNode(ctx),
+		'This webhook path is already registered with MAX. Choose another path or verify the old registration before removing it.',
+	);
+
+async function removeSubscription(ctx: IHookFunctions, credentials: MaxApiCredentialsShape, url: string) {
+	const result = (await maxApiRequest(ctx, credentials, 'DELETE', '/subscriptions', {
+		query: { url },
+	})) as IDataObject;
+	if (result?.success !== true)
+		throw new NodeOperationError(getMaxTriggerNode(ctx), 'MAX did not confirm removal of the webhook.');
+}
+
+async function confirmSubscription(
+	ctx: IHookFunctions,
+	credentials: MaxApiCredentialsShape,
+	body: IDataObject,
+	newPath: boolean,
+	updateTypes: string[],
+) {
+	const url = body.url as string;
+	if (newPath) {
+		const list = (await maxApiRequest(ctx, credentials, 'GET', '/subscriptions')) as { subscriptions?: unknown };
+		if (!Array.isArray(list?.subscriptions))
+			throw new NodeOperationError(getMaxTriggerNode(ctx), 'MAX did not confirm available webhook paths.');
+		if (findMaxSubscriptionByUrl(list, url)) throw occupiedPath(ctx);
+	}
+
+	let result: IDataObject;
+	try {
+		result = (await maxApiRequest(ctx, credentials, 'POST', '/subscriptions', {
+			body, returnSubscriptionRefusal: true,
+		})) as IDataObject;
+	} catch (error) {
+		const uncertain = ['ETIMEDOUT', 'ESOCKETTIMEDOUT', 'ECONNRESET', 'ECONNABORTED'].some(
+			(code) => hasMaxErrorCode(error, code),
+		);
+		if (!newPath || !uncertain) throw toMaxNodeApiError(getMaxTriggerNode(ctx), error);
+		// A read-back cannot confirm ownership or the secret. Never overwrite an ambiguous registration.
+		const current = await maxApiRequest(ctx, credentials, 'GET', '/subscriptions');
+		const found = findMaxSubscriptionByUrl(current, url);
+		if (!found) throw toMaxNodeApiError(getMaxTriggerNode(ctx), error);
+		if (!matchesSubscription(found.update_types, updateTypes)) throw occupiedPath(ctx);
+		throw new NodeOperationError(getMaxTriggerNode(ctx),
+			'The webhook is listed but MAX did not confirm its secret. Verify the registration before retrying or choose a new path.');
+	}
+	return result?.success;
+}
+
 export class MaxTrigger implements INodeType {
 	description: INodeTypeDescription = {
-		displayName: 'Max Trigger',
+		displayName: 'MAX Bridge Trigger',
 		name: 'maxTrigger',
 		icon: {
 			light: 'file:../../icons/max.svg',
 			dark: 'file:../../icons/max.dark.svg',
 		},
 		group: ['trigger'],
-		version: 1,
+		version: [1, 2],
 		usableAsTool: false as unknown as true,
 		description: 'Handle MAX webhook updates',
+		subtitle: '={{ ($nodeVersion >= 2 ? $parameter["events"] : $parameter["updateTypes"]).join(", ") || "All updates" }}',
 		defaults: {
-			name: 'Max Trigger',
+			name: 'MAX Bridge Trigger',
 		},
 		inputs: [],
 		outputs: [NodeConnectionTypes.Main],
@@ -70,7 +206,8 @@ export class MaxTrigger implements INodeType {
 				name: 'default',
 				httpMethod: 'POST',
 				responseMode: 'onReceived',
-				path: 'webhook',
+				path: '={{ ($nodeVersion >= 2 ? $parameter["additionalFields"]?.webhookPath : $parameter["webhookPath"]) || "webhook" }}',
+				isFullPath: '={{ !!($nodeVersion >= 2 ? $parameter["additionalFields"]?.webhookPath : $parameter["webhookPath"]) }}' as unknown as boolean,
 			},
 		],
 		properties: [
@@ -78,23 +215,36 @@ export class MaxTrigger implements INodeType {
 				displayName: 'Update Types',
 				name: 'updateTypes',
 				type: 'multiOptions',
-				options: [
-					{ name: 'Bot Started', value: 'bot_started' },
-					{ name: 'Message Callback', value: 'message_callback' },
-					{ name: 'Message Created', value: 'message_created' },
-				],
+				options: UPDATE_TYPES,
 				default: [],
 				description: 'Optional update type filters for the registered webhook',
+				displayOptions: { show: { '@version': [1] } },
 			},
 			{
-				displayName: 'Webhook Secret',
-				name: 'webhookSecret',
-				type: 'string',
-				typeOptions: {
-					password: true,
-				},
-				default: '',
-				description: 'Secret expected in the X-Max-Bot-Api-Secret header',
+				...webhookPathField,
+				displayOptions: { show: { '@version': [1] } },
+			},
+			{
+				...webhookSecretField,
+				displayOptions: { show: { '@version': [1] } },
+			},
+			{
+				displayName: 'Events',
+				name: 'events',
+				type: 'multiOptions',
+				options: UPDATE_TYPES,
+				default: [],
+				description: 'Optional update type filters for the registered webhook',
+				displayOptions: { show: { '@version': [2] } },
+			},
+			{
+				displayName: 'Additional Fields',
+				name: 'additionalFields',
+				type: 'collection',
+				placeholder: 'Add Field',
+				default: {},
+				options: [webhookPathField, webhookSecretField],
+				displayOptions: { show: { '@version': [2] } },
 			},
 		],
 	};
@@ -102,6 +252,7 @@ export class MaxTrigger implements INodeType {
 	webhookMethods = {
 		default: {
 			async checkExists(this: IHookFunctions): Promise<boolean> {
+				customPath(this);
 				const credentials = (await this.getCredentials('maxApi')) as MaxApiCredentialsShape;
 				const webhookUrl = this.getNodeWebhookUrl('default');
 				if (!webhookUrl) {
@@ -110,17 +261,27 @@ export class MaxTrigger implements INodeType {
 
 				const response = await maxApiRequest(this, credentials, 'GET', '/subscriptions');
 				const subscription = findMaxSubscriptionByUrl(response, webhookUrl);
-				const staticData = this.getWorkflowStaticData('node');
+				const staticData = subscriptionState(this);
 
 				if (subscription) {
-					staticData[TRIGGER_STATIC_SUBSCRIPTION_URL] = webhookUrl;
-					return true;
+					if (staticData.removalPending) return false;
+					const manual = normalizeMaxWebhookSecret(triggerField(this, 'webhookSecret'));
+					if (staticData[TRIGGER_STATIC_SUBSCRIPTION_URL] !== webhookUrl) throw occupiedPath(this);
+					// 0.1.5 stored only the URL. GET never returns the registered secret.
+					if (staticData.manualSecret !== !!manual) return false;
+					if (manual && staticData.secretHash !== createHash('sha256').update(manual).digest('hex')) return false;
+					if (staticData.manualSecret === false && !staticData.generatedSecret) return false;
+					return matchesSubscription(
+						subscription.update_types,
+						triggerEvents(this),
+					);
 				}
 
-				clearStoredSubscription(staticData);
+				// Retain the last URL until a replacement has been accepted by MAX.
 				return false;
 			},
 			async create(this: IHookFunctions): Promise<boolean> {
+				customPath(this);
 				const credentials = (await this.getCredentials('maxApi')) as MaxApiCredentialsShape;
 				const webhookUrl = this.getNodeWebhookUrl('default');
 				if (!webhookUrl) {
@@ -130,36 +291,98 @@ export class MaxTrigger implements INodeType {
 					);
 				}
 
-				const updateTypes = this.getNodeParameter('updateTypes', []) as string[];
-				const webhookSecret = this.getNodeParameter('webhookSecret', '') as string;
+				const updateTypes = triggerEvents(this);
+				const manual = normalizeMaxWebhookSecret(triggerField(this, 'webhookSecret'));
+				const staticData = subscriptionState(this);
+				let previous = staticData[TRIGGER_STATIC_SUBSCRIPTION_URL];
+				const saved = (previous ?? staticData.generatedSecretUrl) === webhookUrl
+					? staticData.generatedSecret : undefined;
+				const webhookSecret = manual ?? (typeof saved === 'string' && saved ? saved : randomString(48));
 
-				await maxApiRequest(this, credentials, 'POST', '/subscriptions', {
-					body: buildMaxSubscriptionBody(webhookUrl, webhookSecret, updateTypes),
-				});
-
-				const staticData = this.getWorkflowStaticData('node');
+				// Keep previously accepted legacy values, including underscores used by older MAX examples.
+				const manualHash = manual && createHash('sha256').update(manual).digest('hex');
+				const legacySecret = (previous === webhookUrl && staticData.manualSecret === undefined) ||
+					(staticData.manualSecret === true && staticData.secretHash === manualHash);
+				if (manual && !legacySecret && !/^[a-zA-Z0-9_-]{5,256}$/.test(manual)) {
+					throw new NodeOperationError(getMaxTriggerNode(this),
+						'Use a webhook secret of 5–256 letters, digits, hyphens or underscores.');
+				}
+				if (staticData.removalPending) {
+					const list = (await maxApiRequest(this, credentials, 'GET', '/subscriptions')) as IDataObject;
+					if (!Array.isArray(list?.subscriptions)) throw occupiedPath(this);
+					const current = findMaxSubscriptionByUrl(list, previous as string);
+					if (current) {
+						// GET never proves the secret. Only resume listening, without writing to MAX.
+						if (previous === webhookUrl && staticData.manualSecret === !!manual &&
+							(manual ? staticData.secretHash === manualHash : !!saved) &&
+							matchesSubscription(current.update_types, updateTypes)) return true;
+						throw occupiedPath(this);
+					}
+					clearStoredSubscription(staticData);
+					delete staticData.removalPending;
+					previous = undefined;
+				}
+				const stageLegacySecret = !manual && previous === webhookUrl &&
+					staticData.manualSecret === undefined && !saved;
+				if (stageLegacySecret) staticData.generatedSecret = webhookSecret;
+				const confirmed = await confirmSubscription(
+					this, credentials, buildMaxSubscriptionBody(webhookUrl, webhookSecret, updateTypes),
+					previous !== webhookUrl, updateTypes,
+				);
+				if (confirmed !== true) {
+					// Only an explicit refusal rules out a registration with the prepared secret.
+					if (confirmed === false && stageLegacySecret && staticData.generatedSecret === webhookSecret)
+						delete staticData.generatedSecret;
+					throw new NodeOperationError(getMaxTriggerNode(this), confirmed === false
+						? 'MAX rejected the webhook subscription request.'
+						: 'MAX did not confirm the webhook subscription.');
+				}
+				if (typeof previous === 'string' && previous && previous !== webhookUrl) {
+					try {
+						await removeSubscription(this, credentials, previous);
+					} catch (error) {
+						// A timeout can arrive after MAX removed the previous subscription.
+						staticData.removalPending = true;
+						const current = await maxApiRequest(this, credentials, 'GET', '/subscriptions');
+						if (!findMaxSubscriptionByUrl(current, webhookUrl))
+							throw toMaxNodeApiError(getMaxTriggerNode(this), error);
+						if (findMaxSubscriptionByUrl(current, previous)) {
+							await removeSubscription(this, credentials, webhookUrl);
+							throw toMaxNodeApiError(getMaxTriggerNode(this), error);
+						}
+					}
+				}
+				delete staticData.removalPending;
+				delete staticData.generatedSecretUrl;
+				staticData.manualSecret = !!manual;
+				if (manual) {
+					staticData.secretHash = manualHash;
+					delete staticData.generatedSecret;
+				} else {
+					delete staticData.secretHash;
+					staticData.generatedSecret = webhookSecret;
+				}
 				staticData[TRIGGER_STATIC_SUBSCRIPTION_URL] = webhookUrl;
 				return true;
 			},
 			async delete(this: IHookFunctions): Promise<boolean> {
 				const credentials = (await this.getCredentials('maxApi')) as MaxApiCredentialsShape;
-				const staticData = this.getWorkflowStaticData('node');
-				const storedWebhookUrl = staticData[TRIGGER_STATIC_SUBSCRIPTION_URL];
-				const webhookUrl =
-					typeof storedWebhookUrl === 'string' && storedWebhookUrl.length > 0
-						? storedWebhookUrl
-						: this.getNodeWebhookUrl('default');
-
-				if (!webhookUrl) {
-					clearStoredSubscription(staticData);
-					return true;
+				const staticData = subscriptionState(this);
+				const webhookUrl = staticData[TRIGGER_STATIC_SUBSCRIPTION_URL];
+				if (typeof webhookUrl !== 'string' || !webhookUrl) return true;
+				if (staticData.removalPending) {
+					const list = (await maxApiRequest(this, credentials, 'GET', '/subscriptions')) as IDataObject;
+					if (!Array.isArray(list?.subscriptions) || findMaxSubscriptionByUrl(list, webhookUrl))
+						throw occupiedPath(this);
+					delete staticData.removalPending;
+				} else {
+					try {
+						await removeSubscription(this, credentials, webhookUrl);
+					} catch (error) {
+						staticData.removalPending = true;
+						throw error instanceof NodeOperationError ? error : toMaxNodeApiError(getMaxTriggerNode(this), error);
+					}
 				}
-
-				await maxApiRequest(this, credentials, 'DELETE', '/subscriptions', {
-					query: {
-						url: webhookUrl,
-					},
-				});
 				clearStoredSubscription(staticData);
 				return true;
 			},
@@ -168,21 +391,28 @@ export class MaxTrigger implements INodeType {
 
 	async webhook(this: IWebhookFunctions): Promise<IWebhookResponseData> {
 		try {
-			const webhookSecret = this.getNodeParameter('webhookSecret', '') as string;
+			const manual = normalizeMaxWebhookSecret(triggerField(this, 'webhookSecret'));
+			const state = typeof this.getWorkflowStaticData === 'function' ? subscriptionState(this) : undefined;
+			const webhookSecret =
+				manual ?? (typeof state?.generatedSecret === 'string' && state.subscriptionUrl &&
+					state.subscriptionUrl === this.getNodeWebhookUrl('default') ? state.generatedSecret : '');
 			const headerData = this.getHeaderData();
-			if (!hasValidMaxWebhookSecret(webhookSecret, headerData)) {
-				this.getResponseObject().status(401);
-				return {
-					webhookResponse: {
-						message: 'Invalid MAX webhook secret.',
-					},
-				};
+			// Only existing 0.1.5 subscriptions may have been created without a secret.
+			const legacy = !webhookSecret && !state?.removalPending && state?.subscriptionUrl && state.manualSecret === undefined &&
+				typeof this.getNodeWebhookUrl === 'function' &&
+				state.subscriptionUrl === this.getNodeWebhookUrl('default');
+			if ((!webhookSecret && state && !legacy) || !hasValidMaxWebhookSecret(webhookSecret, headerData)) {
+				const response = this.getResponseObject();
+				response.status(401);
+				response.json({ message: 'Invalid MAX webhook secret.' });
+				return { noWebhookResponse: true };
 			}
 
+			// Even a valid event may be delayed. It cannot prove current registration ownership.
 			const body = this.getBodyData() as IDataObject;
-			const updateTypes = this.getNodeParameter('updateTypes', []) as string[];
+			const updateTypes = triggerEvents(this);
 			const updateType = typeof body.update_type === 'string' ? body.update_type : undefined;
-			if (updateTypes.length > 0 && updateType && !updateTypes.includes(updateType)) {
+			if (updateTypes.length > 0 && (!updateType || !updateTypes.includes(updateType))) {
 				return {
 					webhookResponse: {
 						accepted: true,
@@ -205,5 +435,3 @@ export class MaxTrigger implements INodeType {
 }
 
 export { normalizeMaxTriggerEvent };
-
-

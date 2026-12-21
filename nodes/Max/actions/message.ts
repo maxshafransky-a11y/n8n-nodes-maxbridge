@@ -1,4 +1,4 @@
-import { sleep } from 'n8n-workflow';
+import { NodeOperationError, sleep } from 'n8n-workflow';
 import type { IDataObject, IExecuteFunctions, INodeExecutionData } from 'n8n-workflow';
 
 import {
@@ -9,6 +9,8 @@ import {
 import type { MaxApiCredentialsShape } from '../transport/maxApiRequest';
 import { maxApiRequest } from '../transport/maxApiRequest';
 import { getMaxNode } from '../maxNodeContext';
+import { splitMessageText } from './compose';
+import { messageAttachments } from './media';
 import { buildMaxUploadRetryDelays } from '../uploads/maxUpload';
 import {
 	buildMaxAnswerCallbackBody,
@@ -17,6 +19,7 @@ import {
 	getMaxAttachmentRetryOptions,
 	hasMaxMessageAttachments,
 	normalizeMaxMessageOperationResponse,
+	parseMessageLink,
 } from './messageHelpers';
 
 const createContinueOnFailItem = (itemIndex: number, error: unknown): INodeExecutionData => ({
@@ -47,37 +50,16 @@ export const executeWithAttachmentRetry = async <T>(
 	retryConfig: MaxAttachmentRetryConfig,
 	waitFn: (delayMs: number) => Promise<void> = waitFor,
 ): Promise<T> => {
-	try {
-		return await requestFn();
-	} catch (error) {
-		if (
-			!retryConfig.enabled ||
-			retryConfig.retryCount <= 0 ||
-			!isMaxAttachmentNotReadyError(error)
-		) {
-			throw error;
+	if (!retryConfig.enabled || retryConfig.retryCount <= 0) return await requestFn();
+	for (const delay of buildMaxUploadRetryDelays(retryConfig.retryCount, retryConfig.baseDelayMs)) {
+		try {
+			return await requestFn();
+		} catch (error) {
+			if (!isMaxAttachmentNotReadyError(error)) throw toMaxNodeApiError(getMaxNode({}), error);
+			await waitFn(delay);
 		}
-
-		let lastError = error;
-		for (const delayMs of buildMaxUploadRetryDelays(
-			retryConfig.retryCount,
-			retryConfig.baseDelayMs,
-		)) {
-			await waitFn(delayMs);
-
-			try {
-				return await requestFn();
-			} catch (retryError) {
-				if (!isMaxAttachmentNotReadyError(retryError)) {
-					throw retryError;
-				}
-
-				lastError = retryError;
-			}
-		}
-
-		throw lastError;
 	}
+	return await requestFn();
 };
 
 export const executeMessageResource = async (
@@ -86,50 +68,159 @@ export const executeMessageResource = async (
 ): Promise<INodeExecutionData[]> => {
 	const items = context.getInputData();
 	const results: INodeExecutionData[] = [];
+	// Match the legacy message body when a caption expression returns a non-string.
+	const messageText = (itemIndex: number, split = false) => {
+		const value = context.getNodeParameter('text', itemIndex, '');
+		if (typeof value !== 'string' || (split && !value.trim())) return '';
+		return value;
+	};
+
+	// n8n retries the whole node, including already delivered parts and earlier items.
+	const retryOnFail = getMaxNode(context).retryOnFail;
+	const unsafeRetry = (itemIndex: number) =>
+		new NodeOperationError(getMaxNode(context),
+			'Disable Retry On Fail before sending split messages. A retry can duplicate delivered parts.',
+			{ itemIndex });
+	if (retryOnFail && !context.continueOnFail()) {
+		for (let i = 0; i < items.length; i++) {
+			if (context.getNodeParameter('operation', i) === 'send' &&
+				(context.getNodeParameter('additionalFields', i, {}) as IDataObject)?.splitLongText === true &&
+				messageText(i, true).length > 4000) {
+				throw unsafeRetry(i);
+			}
+		}
+	}
+	// Callback IDs do not identify a chat. Pace all answers together within this execution.
+	const deliveries = new Map<string, number>();
+	const pacedDelivery = async (target: string, request: () => Promise<unknown>): Promise<unknown> => {
+		const last = deliveries.get(target);
+		if (last !== undefined) await waitFor(600 - (Date.now() - last));
+		try {
+			return await request();
+		} finally {
+			deliveries.set(target, Date.now());
+		}
+	};
 
 	for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
 		try {
 			const operation = context.getNodeParameter('operation', itemIndex) as string;
 			let response: unknown;
+			const extra: IDataObject = {};
+			const requiredId = (field: string) => {
+				const value = String(context.getNodeParameter(field, itemIndex, '')).trim();
+				if (!value)
+					throw new NodeOperationError(getMaxNode(context), 'A message or callback ID is required.', {
+						itemIndex,
+					});
+				return value;
+			};
+			const format = () => {
+				const value = context.getNodeParameter('format', itemIndex, 'markdown') as
+					| 'markdown'
+					| 'html'
+					| 'plain';
+				return value === 'plain' ? undefined : value;
+			};
 
 			switch (operation) {
 				case 'send': {
 					const recipientType = context.getNodeParameter('recipientType', itemIndex) as 'chat' | 'user';
 					const recipientParameter = recipientType === 'chat' ? 'chatId' : 'userId';
 					const recipientId = context.getNodeParameter(recipientParameter, itemIndex) as string;
-					const additionalFields = context.getNodeParameter(
-						'additionalFields',
-						itemIndex,
-						{},
-					) as IDataObject;
+					const additionalFields = context.getNodeParameter('additionalFields', itemIndex, {}) as IDataObject;
+					const replyId = additionalFields.replyToMessageId as string | undefined;
+					const forwardId = additionalFields.forwardMessageId as string | undefined;
+					if ((replyId && forwardId) || ((replyId || forwardId) && parseMessageLink(additionalFields.linkJson))) {
+						throw new NodeOperationError(
+							getMaxNode(context),
+							'Choose only one reply, forward, or Link JSON.',
+							{ itemIndex },
+						);
+					}
+					// Saved Send workflows without the option must keep one request and their original format.
+					const split = additionalFields.splitLongText === true;
+					const text = messageText(itemIndex, split);
+					if (split && text.length > 4000 && retryOnFail) throw unsafeRetry(itemIndex);
+					const parts = split ? splitMessageText(text, (message) => {
+						throw new NodeOperationError(getMaxNode(context), message, { itemIndex });
+					}) : [text];
+					const messageIds: string[] = [];
 					const body = buildMaxMessageBody({
-						text: context.getNodeParameter('text', itemIndex, '') as string,
-						format: context.getNodeParameter('format', itemIndex, 'markdown') as 'markdown' | 'html',
+						text: parts[0],
+						format: format(),
 						attachments: additionalFields.attachmentsJson,
-						link: additionalFields.linkJson,
-						notify:
-							typeof additionalFields.notify === 'boolean' ? additionalFields.notify : undefined,
-						requireContent: true,
+						link: replyId
+							? { type: 'reply', mid: replyId }
+							: forwardId
+								? { type: 'forward', mid: forwardId }
+								: additionalFields.linkJson,
+						notify: typeof additionalFields.notify === 'boolean' ? additionalFields.notify : undefined,
 					});
-					response = await executeWithAttachmentRetry(
-						() =>
-							maxApiRequest(context, credentials, 'POST', '/messages', {
-								query: buildMaxSendMessageQuery(
-									recipientType,
-									recipientId,
-									additionalFields.disableLinkPreview === true,
-								),
-								body,
-							}),
-						{
-							enabled: hasMaxMessageAttachments(body),
-							...getMaxAttachmentRetryOptions(additionalFields),
-						},
+					const { media: attachments, keyboard } = await messageAttachments(
+						context,
+						credentials,
+						itemIndex,
+						body,
+						additionalFields,
+						false,
+						parts.length > 1,
 					);
+					if (parts.length > 1) delete body.format;
+					if (!text && !attachments.length && !keyboard && !body.link) {
+						throw new NodeOperationError(
+							getMaxNode(context),
+							'Message content requires text, attachments, keyboard, or link.',
+							{ itemIndex },
+						);
+					}
+					for (let partIndex = 0; partIndex < parts.length; partIndex++) {
+						const partBody: IDataObject = { ...body };
+						if (parts[partIndex]) partBody.text = parts[partIndex];
+						else {
+							delete partBody.text;
+							delete partBody.format;
+						}
+						const partAttachments = partIndex === 0 ? [...attachments] : [];
+						if (partIndex === parts.length - 1 && keyboard) partAttachments.push(keyboard);
+						if (partAttachments.length) partBody.attachments = partAttachments;
+						else delete partBody.attachments;
+						if (partIndex > 0) delete partBody.link;
+						try {
+							response = await executeWithAttachmentRetry(
+								() => pacedDelivery(`${recipientType}:${String(recipientId).trim()}`, () =>
+									maxApiRequest(context, credentials, 'POST', '/messages', {
+										query: buildMaxSendMessageQuery(
+											recipientType,
+											recipientId,
+											additionalFields.disableLinkPreview === true,
+										),
+										body: partBody,
+									}),
+								),
+								{
+									enabled: hasMaxMessageAttachments(partBody),
+									...getMaxAttachmentRetryOptions(additionalFields),
+								},
+							);
+							const id = normalizeMaxMessageOperationResponse(response).messageId;
+							if (typeof id === 'string') messageIds.push(id);
+						} catch (error) {
+							if (partIndex > 0)
+								throw new NodeOperationError(
+									getMaxNode(context),
+									`Failed to send part ${partIndex + 1}. ${partIndex} part(s) were already sent. ${messageIds.length ? `Delivered IDs ${messageIds.join(', ')}. ` : ''}Check delivery before retrying.`,
+									{ itemIndex },
+								);
+							throw toMaxNodeApiError(getMaxNode(context), error);
+						}
+					}
+
+					if (parts.length > 1) extra.messageIds = messageIds;
 					break;
 				}
 				case 'get': {
-					const messageId = context.getNodeParameter('messageId', itemIndex) as string;
+					const messageId = requiredId('messageId');
 					response = await maxApiRequest(
 						context,
 						credentials,
@@ -138,78 +229,73 @@ export const executeMessageResource = async (
 					);
 					break;
 				}
-				case 'edit': {
-					const messageId = context.getNodeParameter('messageId', itemIndex) as string;
-					const additionalFields = context.getNodeParameter(
-						'additionalFields',
-						itemIndex,
-						{},
-					) as IDataObject;
-					const body = buildMaxMessageBody({
-						text: context.getNodeParameter('text', itemIndex, '') as string,
-						format: context.getNodeParameter('format', itemIndex, 'markdown') as 'markdown' | 'html',
-						attachments: additionalFields.attachmentsJson,
-						link: additionalFields.linkJson,
-						notify:
-							typeof additionalFields.notify === 'boolean' ? additionalFields.notify : undefined,
-						requireContent: true,
-					});
-					response = await executeWithAttachmentRetry(
-						() =>
-							maxApiRequest(context, credentials, 'PUT', '/messages', {
-								query: {
-									message_id: messageId,
-								},
-								body,
-							}),
-						{
-							enabled: hasMaxMessageAttachments(body),
-							...getMaxAttachmentRetryOptions(additionalFields),
-						},
-					);
-					break;
-				}
 				case 'delete': {
-					const messageId = context.getNodeParameter('messageId', itemIndex) as string;
+					const messageId = requiredId('messageId');
+					extra.messageId = messageId;
 					response = await maxApiRequest(context, credentials, 'DELETE', '/messages', {
-						query: {
-							message_id: messageId,
-						},
+						query: { message_id: messageId },
 					});
 					break;
 				}
+				case 'edit':
 				case 'answerCallback': {
-					const callbackId = context.getNodeParameter('callbackId', itemIndex) as string;
-					const additionalFields = context.getNodeParameter(
-						'additionalFields',
-						itemIndex,
-						{},
-					) as IDataObject;
-					const messageBody = buildMaxMessageBody({
-						text: context.getNodeParameter('text', itemIndex, '') as string,
-						format: context.getNodeParameter('format', itemIndex, 'markdown') as 'markdown' | 'html',
-						attachments: additionalFields.attachmentsJson,
-						link: additionalFields.linkJson,
-						notify:
-							typeof additionalFields.notify === 'boolean' ? additionalFields.notify : undefined,
-						requireContent: false,
-					});
-					const callbackBody = buildMaxAnswerCallbackBody({
-						notification: context.getNodeParameter('notification', itemIndex, '') as string,
-						messageBody,
-					});
+					const callback = operation === 'answerCallback';
+					const id = requiredId(callback ? 'callbackId' : 'messageId');
+					extra[callback ? 'callbackId' : 'messageId'] = id;
+					const additionalFields = context.getNodeParameter('additionalFields', itemIndex, {}) as IDataObject;
+					let message: IDataObject = {};
+					if (!callback || context.getNodeParameter('updateMessage', itemIndex, true)) {
+						const text = messageText(itemIndex);
+						if (text.length > 4000)
+							throw new NodeOperationError(
+								getMaxNode(context),
+								'An edited message cannot exceed 4000 characters.',
+								{ itemIndex },
+							);
+						message = buildMaxMessageBody({
+							text,
+							format: format(),
+							attachments: additionalFields.attachmentsJson,
+							link: additionalFields.linkJson,
+							notify: typeof additionalFields.notify === 'boolean' ? additionalFields.notify : undefined,
+						});
+						const { media, keyboard } = await messageAttachments(
+							context,
+							credentials,
+							itemIndex,
+							message,
+							additionalFields,
+							true,
+							false,
+						);
+						if (keyboard) media.push(keyboard);
+						if (media.length || context.getNodeParameter('attachmentsMode', itemIndex, 'keep') === 'remove')
+							message.attachments = media;
+					}
+					if (!callback && !('text' in message) && !('attachments' in message) && !('link' in message))
+						throw new NodeOperationError(
+							getMaxNode(context),
+							'Message content requires text, attachments, or link data.',
+							{ itemIndex },
+						);
+					const body = callback
+						? buildMaxAnswerCallbackBody({
+								notification: context.getNodeParameter('notification', itemIndex, '') as string,
+								messageBody: message,
+							})
+						: message;
 					response = await executeWithAttachmentRetry(
-						() =>
-							maxApiRequest(context, credentials, 'POST', '/answers', {
-								query: {
-									callback_id: callbackId,
-								},
-								body: callbackBody,
-							}),
-						{
-							enabled: hasMaxMessageAttachments(messageBody),
-							...getMaxAttachmentRetryOptions(additionalFields),
+						() => {
+							const request = () => maxApiRequest(
+								context,
+								credentials,
+								callback ? 'POST' : 'PUT',
+								callback ? '/answers' : '/messages',
+								{ query: callback ? { callback_id: id } : { message_id: id }, body },
+							);
+							return callback ? pacedDelivery('answers', request) : request();
 						},
+						{ enabled: hasMaxMessageAttachments(message), ...getMaxAttachmentRetryOptions(additionalFields) },
 					);
 					break;
 				}
@@ -218,7 +304,7 @@ export const executeMessageResource = async (
 			}
 
 			results.push({
-				json: normalizeMaxMessageOperationResponse(response),
+				json: { ...normalizeMaxMessageOperationResponse(response), ...extra },
 				pairedItem: {
 					item: itemIndex,
 				},
@@ -229,7 +315,7 @@ export const executeMessageResource = async (
 				continue;
 			}
 
-			throw toMaxNodeApiError(getMaxNode(context), error);
+			throw error instanceof NodeOperationError ? error : toMaxNodeApiError(getMaxNode(context), error);
 		}
 	}
 

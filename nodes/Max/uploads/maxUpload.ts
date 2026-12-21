@@ -1,6 +1,45 @@
-import type { IDataObject, IHttpRequestOptions } from 'n8n-workflow';
+import { toMaxNodeApiError } from '../errors/maxApiError';
+import { getMaxNode } from '../maxNodeContext';
+import type { IDataObject, IHttpRequestOptions, INode } from 'n8n-workflow';
 
 export type MaxUploadType = 'image' | 'video' | 'audio' | 'file';
+
+// MIME detection and file name limits adapted from Wildbots (MIT).
+/** At least 5 minutes, plus 1 second per megabyte for large files. */
+export function uploadTimeoutMs(size: number): number {
+	return Math.max(300_000, Math.ceil(size / 1000));
+}
+
+/** Formats MAX accepts as images and videos (dev.max.ru, POST /uploads); anything else is sent as a file. */
+const IMAGE_MIME = new Set([
+	'image/jpeg',
+	'image/jpg',
+	'image/pjpeg',
+	'image/png',
+	'image/gif',
+	'image/tiff',
+	'image/bmp',
+	'image/x-ms-bmp',
+	'image/heic',
+	'image/heif',
+]);
+const VIDEO_MIME = new Set(['video/mp4', 'video/quicktime', 'video/x-matroska', 'video/webm']);
+
+export function uploadTypeFromMime(mimeType: string | undefined): MaxUploadType {
+	const mime = (mimeType ?? '').split(';')[0].trim().toLowerCase();
+	if (IMAGE_MIME.has(mime)) return 'image';
+	if (VIDEO_MIME.has(mime)) return 'video';
+	if (mime.startsWith('audio/')) return 'audio';
+	return 'file';
+}
+
+const MAX_FILE_NAME_LENGTH = 200;
+function shortenFileName(name: string): string {
+	if (name.length <= MAX_FILE_NAME_LENGTH) return name;
+	const dot = name.lastIndexOf('.');
+	const ext = dot > 0 && name.length - dot <= 16 ? name.slice(dot) : '';
+	return name.slice(0, MAX_FILE_NAME_LENGTH - ext.length) + ext;
+}
 
 export interface MaxUploadPayload {
 	type: MaxUploadType;
@@ -29,6 +68,7 @@ export interface MaxMessageAttachment {
 }
 
 export interface MaxUploadRequestContext {
+	getNode?: () => INode;
 	helpers: {
 		httpRequest: (requestOptions: IHttpRequestOptions) => Promise<unknown>;
 	};
@@ -69,7 +109,7 @@ export const buildMaxUploadFormData = (input: MaxBinaryUploadInput): FormData =>
 		type: input.mimeType ?? 'application/octet-stream',
 	});
 
-	formData.append('data', blob, input.fileName ?? 'file');
+	formData.append('data', blob, shortenFileName(input.fileName ?? 'file'));
 	return formData;
 };
 
@@ -78,18 +118,31 @@ export const buildMaxUploadBinaryRequestOptions = (
 	uploadUrl: string,
 	formData: FormData,
 ): IHttpRequestOptions => {
-	if (!credentials.accessToken) {
-		throw new Error('MAX credentials are missing an access token for upload requests.');
+	// The one-use multipart URL authorizes the upload. Never forward the bot token to it.
+	const url = new URL(uploadUrl);
+	if (
+		url.protocol !== 'https:' ||
+		url.username ||
+		url.password ||
+		[...url.searchParams.keys()].some((key) => /^(access_token|authorization)$/i.test(key)) ||
+		(credentials.accessToken &&
+			(uploadUrl.includes(credentials.accessToken) ||
+				decodeURIComponent(url.href).includes(credentials.accessToken) ||
+				[...url.searchParams].some(([key, value]) =>
+					key.includes(credentials.accessToken!) || value.includes(credentials.accessToken!),
+				)))
+	) {
+		throw new Error('Use the HTTPS upload URL returned by MAX without a bot token.');
 	}
 
+	const data = formData.get('data');
 	return {
+		timeout: uploadTimeoutMs(data instanceof Blob ? data.size : 0),
 		url: uploadUrl,
 		method: 'POST',
 		body: formData,
 		json: false,
-		headers: {
-			Authorization: credentials.accessToken,
-		},
+		disableFollowRedirect: true,
 	};
 };
 
@@ -99,9 +152,24 @@ export const maxUploadBinaryRequest = async (
 	uploadUrl: string,
 	formData: FormData,
 ): Promise<unknown> => {
-	return await context.helpers.httpRequest(
-		buildMaxUploadBinaryRequestOptions(credentials, uploadUrl, formData),
-	);
+	try {
+		const result = await context.helpers.httpRequest(
+			buildMaxUploadBinaryRequestOptions(credentials, uploadUrl, formData),
+		);
+		if (result === undefined || result === null || result === '') return {};
+		const body = Buffer.isBuffer(result) ? result.toString('utf8') : result;
+		const parsed: unknown = typeof body === 'string'
+			? (body.trimStart().startsWith('<') && /<retval>\s*1\s*<\/retval>/i.test(body)
+				? { retval: '1' }
+				: JSON.parse(body))
+			: body;
+		if (parsed && typeof parsed === 'object' && 'success' in parsed && parsed.success === false) {
+			throw new Error('MAX rejected the upload.');
+		}
+		return parsed;
+	} catch {
+		throw toMaxNodeApiError(getMaxNode(context), { message: 'MAX upload failed.' });
+	}
 };
 
 export const extractMaxUploadAttachmentToken = (
@@ -121,6 +189,7 @@ export const buildMaxMessageAttachment = (
 	uploadLinkResponse?: Partial<MaxUploadLinkResponse>,
 	uploadResult?: Partial<MaxUploadResult>,
 ): MaxMessageAttachment => {
+	if (type === 'image' && uploadResult?.photos) return { type, payload: { photos: uploadResult.photos } };
 	const attachmentToken = extractMaxUploadAttachmentToken(type, uploadLinkResponse, uploadResult);
 
 	if (attachmentToken) {
@@ -132,7 +201,7 @@ export const buildMaxMessageAttachment = (
 		};
 	}
 
-	if (uploadResult && Object.keys(uploadResult).length > 0) {
+	if (type === 'image' && uploadResult && Object.keys(uploadResult).length > 0) {
 		return {
 			type,
 			payload: { ...uploadResult },

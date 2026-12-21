@@ -2,51 +2,158 @@ name: Release
 
 on:
   workflow_dispatch:
-  push:
-    tags:
-      - 'v*.*.*'
+    inputs:
+      version:
+        description: 'Confirmed package version (leave all fields blank for preparation)'
+        required: false
+        type: string
+      commit:
+        description: 'Confirmed full 40-character commit SHA'
+        required: false
+        type: string
+      sha256:
+        description: 'Confirmed SHA-256 of the prepared archive'
+        required: false
+        type: string
+
+permissions: {}
 
 jobs:
-  release:
+  prepare:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      ready: ${{ steps.confirm.outputs.ready }}
+      version: ${{ steps.tag.outputs.version }}
+      commit: ${{ steps.tag.outputs.commit }}
+      dist_tag: ${{ steps.tag.outputs.dist_tag }}
+      sha256: ${{ steps.confirm.outputs.sha256 }}
+    steps:
+      - name: Validate dispatch and tag before checkout
+        id: tag
+        env:
+          REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$REPOSITORY" == 'maxshafransky-a11y/n8n-nodes-maxbridge' ]]
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$REF" == refs/tags/* ]]
+          TAG=${REF#refs/tags/}
+          if [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.(0|[1-9][0-9]*)$ ]]; then
+            DIST_TAG=rc
+          elif [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            DIST_TAG=latest
+          else
+            echo 'Expected a strict vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-rc.N tag' >&2
+            exit 1
+          fi
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+          echo "dist_tag=$DIST_TAG" >> "$GITHUB_OUTPUT"
+      - name: Checkout exact commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify tag, checkout and package version
+        env:
+          EXPECTED_VERSION: ${{ steps.tag.outputs.version }}
+          EXPECTED_COMMIT: ${{ steps.tag.outputs.commit }}
+          EXPECTED_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_COMMIT" ]]
+          [[ "$(git rev-parse "${EXPECTED_REF}^{commit}")" == "$EXPECTED_COMMIT" ]]
+          [[ "$(node -p "JSON.parse(require('fs').readFileSync('package.json', 'utf8')).version")" == "$EXPECTED_VERSION" ]]
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Lint
+        run: pnpm run lint
+      - name: Typecheck
+        run: pnpm run typecheck
+      - name: Test
+        run: pnpm run test
+      - name: Validate release
+        run: |
+          pnpm run test:tls
+          pnpm run scan
+          pnpm run scan:local
+      - name: Pack and verify archive
+        run: |
+          set -euo pipefail
+          npm pack --ignore-scripts --json > pack.json
+          node tests/release/verify-archive.ts pack.json
+      - name: Record digest and validate confirmation
+        id: confirm
+        env:
+          CONFIRM_VERSION: ${{ inputs.version }}
+          CONFIRM_COMMIT: ${{ inputs.commit }}
+          CONFIRM_SHA256: ${{ inputs.sha256 }}
+          EXPECTED_VERSION: ${{ steps.tag.outputs.version }}
+          EXPECTED_COMMIT: ${{ steps.tag.outputs.commit }}
+        run: |
+          set -euo pipefail
+          SHA256=$(sha256sum release.tgz | cut -d ' ' -f 1)
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          {
+            echo '## Prepared release archive'
+            echo "Version: $EXPECTED_VERSION"
+            echo "Commit: $EXPECTED_COMMIT"
+            echo "SHA-256: $SHA256"
+            echo 'To request staging, dispatch the same tag with these exact version, full commit and SHA-256 values. Approval in npm is separate.'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ -z "$CONFIRM_VERSION$CONFIRM_COMMIT$CONFIRM_SHA256" ]]; then
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+          else
+            [[ "$CONFIRM_VERSION" == "$EXPECTED_VERSION" && "$CONFIRM_COMMIT" == "$EXPECTED_COMMIT" && "$CONFIRM_SHA256" == "$SHA256" ]] || { echo 'Confirmation does not match the prepared archive' >&2; exit 1; }
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload verified archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-archive
+          path: release.tgz
+          if-no-files-found: error
+
+  stage:
+    needs: prepare
+    if: needs.prepare.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
       id-token: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Download prepared archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          fetch-depth: 0
-
+          name: release-archive
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
-          registry-url: https://registry.npmjs.org
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Lint
-        run: npm run lint
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Test
-        run: npm run test
-
-      - name: Build
-        run: npm run build
-
-      - name: Publish to npm with provenance
+          node-version: 24.24.0
+      - name: Verify confirmation and request npm staging
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --provenance --access public
-
-      - name: Scan published package
+          CONFIRM_VERSION: ${{ inputs.version }}
+          CONFIRM_COMMIT: ${{ inputs.commit }}
+          CONFIRM_SHA256: ${{ inputs.sha256 }}
+          EXPECTED_VERSION: ${{ needs.prepare.outputs.version }}
+          EXPECTED_COMMIT: ${{ needs.prepare.outputs.commit }}
+          EXPECTED_SHA256: ${{ needs.prepare.outputs.sha256 }}
+          DIST_TAG: ${{ needs.prepare.outputs.dist_tag }}
         run: |
-          PACKAGE_NAME=$(node -p "require('./package.json').name")
-          PACKAGE_VERSION=$(node -p "require('./package.json').version")
-          npx @n8n/scan-community-package "${PACKAGE_NAME}@${PACKAGE_VERSION}"
+          set -euo pipefail
+          [[ "$CONFIRM_VERSION" == "$EXPECTED_VERSION" && "$CONFIRM_COMMIT" == "$EXPECTED_COMMIT" && "$CONFIRM_SHA256" == "$EXPECTED_SHA256" ]]
+          [[ "$CONFIRM_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$CONFIRM_SHA256" release.tgz | sha256sum -c -
+          npm stage publish --help > /dev/null
+          npm stage publish ./release.tgz --ignore-scripts --provenance --access public --tag "$DIST_TAG" --registry=https://registry.npmjs.org
