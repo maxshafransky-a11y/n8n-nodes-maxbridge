@@ -7,10 +7,11 @@ import type {
 	INodeProperties,
 	INodeType,
 	INodeTypeDescription,
+	IObservableObject,
 	IWebhookFunctions,
 	IWebhookResponseData,
 } from 'n8n-workflow';
-import { NodeConnectionTypes, NodeOperationError, randomString } from 'n8n-workflow';
+import { NodeConnectionTypes, NodeOperationError, ObservableObject, randomString } from 'n8n-workflow';
 
 import { hasMaxErrorCode, toMaxNodeApiError } from '../Max/errors/maxApiError';
 import type { MaxApiCredentialsShape } from '../Max/transport/maxApiRequest';
@@ -81,7 +82,9 @@ const clearStoredSubscription = (staticData: IDataObject): void => {
 	delete staticData.manualSecret;
 	delete staticData.secretHash;
 };
-function customPath(ctx: IHookFunctions): void {
+function prepareListener(ctx: IHookFunctions): void {
+	// An internal cleanup can follow a failed manual check.
+	if (ctx.getMode?.() === 'manual') subscriptionState(ctx);
 	const path = triggerField(ctx, 'webhookPath');
 	if (path && !/^[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(path))
 		throw new NodeOperationError(
@@ -97,6 +100,13 @@ function listenerUrl(ctx: IHookFunctions | IWebhookFunctions): string | undefine
 	return ctx.getNodeWebhookUrl?.('default');
 }
 
+// n8n observes existing children on load, but plain objects assigned later are not wrapped.
+function trackedState(state: IDataObject, parent: IDataObject): IDataObject {
+	return typeof parent.__dataChanged === 'boolean'
+		? ObservableObject.create(state, parent as IObservableObject)
+		: state;
+}
+
 function subscriptionState(ctx: IHookFunctions | IWebhookFunctions): IDataObject {
 	const data = savedSubscriptions(ctx);
 	const test = data.testSubscription as IDataObject | undefined;
@@ -107,7 +117,7 @@ function subscriptionState(ctx: IHookFunctions | IWebhookFunctions): IDataObject
 		(test?.listenerUrl && listenerUrl(ctx) === test.listenerUrl)
 	) {
 		// Keep the test identity even if registration fails or cleanup runs twice.
-		if (!test) data.testSubscription = {};
+		if (!test) data.testSubscription = trackedState({}, data);
 		if (ctx.getMode?.() === 'manual') (data.testSubscription as IDataObject).listenerUrl = listenerUrl(ctx);
 		return data.testSubscription as IDataObject;
 	}
@@ -132,7 +142,7 @@ function savedSubscriptions(ctx: IHookFunctions | IWebhookFunctions): IDataObjec
 				delete data[field];
 			}
 		}
-		global[key] = saved;
+		global[key] = trackedState(saved, global);
 	}
 	return global[key] as IDataObject;
 }
@@ -262,7 +272,7 @@ export class MaxTrigger implements INodeType {
 	webhookMethods = {
 		default: {
 			async checkExists(this: IHookFunctions): Promise<boolean> {
-				customPath(this);
+				prepareListener(this);
 				const credentials = (await this.getCredentials('maxApi')) as MaxApiCredentialsShape;
 				const webhookUrl = this.getNodeWebhookUrl('default');
 				if (!webhookUrl) {
@@ -296,7 +306,7 @@ export class MaxTrigger implements INodeType {
 				return false;
 			},
 			async create(this: IHookFunctions): Promise<boolean> {
-				customPath(this);
+				prepareListener(this);
 				const credentials = (await this.getCredentials('maxApi')) as MaxApiCredentialsShape;
 				const webhookUrl = this.getNodeWebhookUrl('default');
 				if (!webhookUrl) {

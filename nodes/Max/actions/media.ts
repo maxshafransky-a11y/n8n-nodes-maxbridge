@@ -81,8 +81,8 @@ export async function messageAttachments(
 		(input): { type: UploadType; field: string; name?: string } | { value: IDataObject } => {
 			switch (input.source) {
 				case 'binary': {
-					const field = typeof input.binaryPropertyName === 'string' ? input.binaryPropertyName.trim() : '';
-					if (!field) fail('Input Binary Field must resolve to a non-empty field name.');
+					const field = typeof input.binaryPropertyName === 'string' ? input.binaryPropertyName : '';
+					if (!field.trim()) fail('Input Binary Field must resolve to a non-empty field name.');
 					const data = ctx.helpers.assertBinaryData(itemIndex, field);
 					const type =
 						!input.mediaType || input.mediaType === 'auto'

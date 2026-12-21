@@ -85,3 +85,40 @@ for (const fault of [400, 401, 403, 'ENOTFOUND', 'ETIMEDOUT', 500]) {
 		assert.equal(!!(await trigger.webhook.call(ctx)).workflowData, !uncertain);
 	});
 }
+
+for (const version of [1, 2]) {
+	test('manual validation failure keeps the cleanup bound to its test URL v' + version, async () => {
+		for (const method of ['checkExists', 'create']) {
+			const f = fixture(version);
+			const ctx = f.context('manual', preview, 'manual');
+			const param = ctx.getNodeParameter;
+			ctx.getNodeParameter = (k: string, d: any) => k === 'webhookPath' ? 'a//b' :
+				k === 'additionalFields' ? { webhookPath: 'a//b' } : param(k, d);
+			await assert.rejects(hook[method].call(ctx), /webhook path/);
+			await hook.delete.call(f.context('internal', preview));
+			assert.deepEqual(f.calls, []);
+			assert.equal(f.remote.has(live), true);
+		}
+	});
+
+	test('n8n tracks subscription changes even after an intermediate save v' + version, async () => {
+		const { Workflow } = require('n8n-workflow');
+		const wf = new Workflow({ id: 'wf', nodes: [], connections: {}, active: false, nodeTypes: {} });
+		const f = fixture(version);
+		f.remote.clear();
+		const node = { id: 'node', name: 'Test', typeVersion: version, credentials: { maxApi: { id: 'bot' } } };
+		const ctx = { ...f.context(), getWorkflow: () => ({ id: 'wf' }), getNode: () => node,
+			getWorkflowStaticData: (k: string) => wf.getStaticData(k, node) };
+		const request = ctx.helpers.httpRequestWithAuthentication;
+		ctx.helpers.httpRequestWithAuthentication = async (id: string, o: any) => {
+			wf.staticData.__dataChanged = false;
+			return request(id, o);
+		};
+		await hook.create.call(ctx);
+		assert.equal(wf.staticData.__dataChanged, true);
+		assert.equal(await hook.checkExists.call(ctx), true);
+		assert.equal(wf.staticData.__dataChanged, false);
+		await hook.delete.call(ctx);
+		assert.equal(wf.staticData.__dataChanged, true);
+	});
+}

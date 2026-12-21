@@ -6,7 +6,7 @@ const node = new Max();
 function fixture(params: any, keep = false) {
 	const fields: string[] = [];
 	const calls: string[] = [];
-	const binary = Object.freeze({ data: { mimeType: 'video/mp4' }, target: { mimeType: 'video/mp4' } });
+	const binary = Object.freeze({ data: { mimeType: 'video/mp4' }, target: { mimeType: 'video/mp4' }, ' target ': { mimeType: 'video/mp4' } });
 	const responses: any[] = [];
 	const helpers = {
 		assertBinaryData: (_: number, name: keyof typeof binary) => binary[name],
@@ -43,7 +43,7 @@ for (const operation of ['send', 'edit', 'answerCallback']) {
 			assert.deepEqual(t.calls, []);
 			assert.match(result.error, /Input Binary Field/);
 		}
-		for (const field of ['target', 'data']) {
+		for (const field of ['target', 'data', ' target ']) {
 			const t = fixture({ operation, attachments: file(field) });
 			await t.run();
 			assert.deepEqual(t.fields, [field]);

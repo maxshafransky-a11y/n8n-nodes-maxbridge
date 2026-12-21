@@ -101,3 +101,31 @@ test('idempotent unsubscribe keeps available metadata on HTTP exceptions', async
 		assert.deepEqual(result.body, data);
 	}
 });
+
+for (const [label, error] of Object.entries({
+	stringStatus: { response: { status: '403', data: { code: 'not.found' } } },
+	stringCode: { statusCode: '500', code: 'not.found' },
+	wrapped: { cause: { httpCode: '401', code: 'not.found' } },
+	payloadConflict: { response: { status: 500, data: { statusCode: 404, code: 'not.found' } } },
+	wrappedConflict: { errorResponse: { code: 'not.found', statusCode: 404 }, httpCode: '403' },
+})) {
+	test('unsubscribe keeps HTTP refusal despite not.found in ' + label, async () => {
+		await assert.rejects(maxApiRequest(context(error, true), {}, 'DELETE', '/subscriptions'));
+	});
+}
+test('the HTTP envelope takes precedence over an application status', async () => {
+	const error = { response: { status: '404', data: { code: 'not.found', statusCode: 500 } } };
+	const reply = await maxApiRequest(context(error, true), {}, 'DELETE', '/subscriptions', { returnFullResponse: true });
+	assert.equal(reply.statusCode, 404);
+	assert.equal(reply.success, true);
+});
+
+test('full unsubscribe response keeps nested NodeApiError headers and body', async () => {
+	const { NodeApiError } = require('n8n-workflow');
+	const data = { code: 'not.found', message: 'original body', traceId: 'test' };
+	const headers = { 'request-id': 'sample' };
+	const error = new NodeApiError(node, { isAxiosError: true, response: { status: 404, data, headers } }, { httpCode: '404' });
+	const result = await maxApiRequest(context(error, true), {}, 'DELETE', '/subscriptions', { returnFullResponse: true });
+	assert.deepEqual(result.headers, headers);
+	assert.deepEqual(result.body, data);
+});

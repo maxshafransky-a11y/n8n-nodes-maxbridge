@@ -221,23 +221,20 @@ export const maxApiRequest = async (
 			}
 			return response;
 		} catch (error) {
-			const httpCode = Number(asRecord(error)?.httpCode);
-			const status = Number.isInteger(httpCode) && httpCode >= 100 && httpCode <= 599
-				? httpCode
-				: extractMaxStatusCode(error) ?? extractMaxStatusCode(asRecord(error)?.errorResponse);
+			const status = extractMaxStatusCode(error);
 			if (options.returnSubscriptionRefusal && method === 'POST' && path === '/subscriptions' &&
 				(status === 400 || status === 401 || status === 403 ||
 					(status === undefined && hasMaxErrorCode(error, 'ENOTFOUND')))) return { success: false };
 			if (unsubscribe && hasMaxErrorCode(error, 'not.found')) {
-				const removalStatus = status ?? extractMaxStatusCode(asRecord(error)?.cause);
-				if (removalStatus === undefined || removalStatus === 404) {
+				if (status === undefined || status === 404) {
 					if (!options.returnFullResponse) return { success: true };
 					const source = asRecord(error);
-					const reply = asRecord(source?.response) ?? asRecord(source?.errorResponse) ??
-						asRecord(asRecord(source?.cause)?.response);
+					const wrapped = asRecord(source?.errorResponse);
+					const reply = asRecord(source?.response) ?? asRecord(wrapped?.response) ??
+						asRecord(asRecord(source?.cause)?.response) ?? wrapped;
 					return {
 						success: true,
-						statusCode: removalStatus,
+						statusCode: status,
 						headers: reply?.headers,
 						body: reply?.data ?? reply?.body ?? { code: 'not.found' },
 					};

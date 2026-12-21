@@ -48,17 +48,6 @@ const extractStringProperty = (records: MaxErrorRecord[], propertyName: string):
 	return undefined;
 };
 
-const extractNumericProperty = (records: MaxErrorRecord[], propertyName: string): number | undefined => {
-	for (const record of records) {
-		const value = record[propertyName];
-		if (typeof value === 'number' && Number.isFinite(value)) {
-			return value;
-		}
-	}
-
-	return undefined;
-};
-
 export interface MaxApiErrorDetails {
 	message: string;
 	code?: string;
@@ -111,10 +100,21 @@ export const extractMaxErrorMessage = (error: unknown): string => {
 };
 
 export const extractMaxStatusCode = (error: unknown): number | undefined => {
-	const nestedRecords = getNestedErrorRecords(error);
-	return (
-		extractNumericProperty(nestedRecords, 'statusCode') ?? extractNumericProperty(nestedRecords, 'status')
-	);
+	const root = asRecord(error);
+	const sources = [root, asRecord(root?.errorResponse), asRecord(root?.cause)];
+	// An HTTP envelope takes precedence over similarly named fields in a MAX payload.
+	const records = [
+		...sources.flatMap((source) => [source, asRecord(source?.response)]),
+		...sources.flatMap((source) => getNestedErrorRecords(source).slice(1)),
+	];
+	for (const record of records) {
+		if (!record) continue;
+		for (const value of [record.httpCode, record.statusCode, record.status]) {
+			if ((typeof value === 'number' || typeof value === 'string') && /^[1-5]\d{2}$/.test(String(value)))
+				return Number(value);
+		}
+	}
+	return undefined;
 };
 
 export const getMaxApiErrorDetails = (error: unknown): MaxApiErrorDetails => {
