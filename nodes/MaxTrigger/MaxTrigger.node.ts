@@ -103,9 +103,12 @@ function subscriptionState(ctx: IHookFunctions | IWebhookFunctions): IDataObject
 	// n8n removes a completed manual listener in internal mode.
 	if (
 		ctx.getMode?.() === 'manual' ||
-		(test?.subscriptionUrl && listenerUrl(ctx) === test.subscriptionUrl)
+		(test?.subscriptionUrl && listenerUrl(ctx) === test.subscriptionUrl) ||
+		(test?.listenerUrl && listenerUrl(ctx) === test.listenerUrl)
 	) {
+		// Keep the test identity even if registration fails or cleanup runs twice.
 		if (!test) data.testSubscription = {};
+		if (ctx.getMode?.() === 'manual') (data.testSubscription as IDataObject).listenerUrl = listenerUrl(ctx);
 		return data.testSubscription as IDataObject;
 	}
 	return data;
@@ -266,15 +269,20 @@ export class MaxTrigger implements INodeType {
 					return false;
 				}
 
+				const staticData = subscriptionState(this);
 				const response = await maxApiRequest(this, credentials, 'GET', '/subscriptions');
 				const subscription = findMaxSubscriptionByUrl(response, webhookUrl);
-				const staticData = subscriptionState(this);
 
 				if (subscription) {
 					if (staticData.removalPending) return false;
 					const manual = normalizeMaxWebhookSecret(triggerField(this, 'webhookSecret'));
 					if (staticData[TRIGGER_STATIC_SUBSCRIPTION_URL] !== webhookUrl) throw occupiedPath(this);
-					// 0.1.5 stored only the URL. GET never returns the registered secret.
+					// On restore, replacing a working 0.1.5 URL can make n8n remove it on activation failure.
+					const activation = this.getActivationMode?.();
+					if ((activation === 'init' || activation === 'activate' || activation === 'leadershipChange') &&
+						staticData.manualSecret === undefined && !staticData.generatedSecret &&
+						matchesSubscription(subscription.update_types, triggerEvents(this))) return true;
+					// GET never returns the registered secret.
 					if (staticData.manualSecret !== !!manual) return false;
 					if (manual && staticData.secretHash !== createHash('sha256').update(manual).digest('hex')) return false;
 					if (staticData.manualSecret === false && !staticData.generatedSecret) return false;
@@ -403,10 +411,11 @@ export class MaxTrigger implements INodeType {
 			const sameListener = !!state?.subscriptionUrl && state.subscriptionUrl === listenerUrl(this);
 			const webhookSecret =
 				manual ?? (typeof state?.generatedSecret === 'string' && sameListener ? state.generatedSecret : '');
+			const body = this.getBodyData?.() as IDataObject;
 			const headerData = this.getHeaderData();
 			// Only existing 0.1.5 subscriptions may have been created without a secret.
 			const legacy = !webhookSecret && !state?.removalPending && sameListener && state?.manualSecret === undefined;
-			if ((!webhookSecret && state && !legacy) || !hasValidMaxWebhookSecret(webhookSecret, headerData)) {
+			if ((!webhookSecret && !legacy) || !hasValidMaxWebhookSecret(webhookSecret, headerData)) {
 				const response = this.getResponseObject();
 				response.status(401);
 				response.json({ message: 'Invalid MAX webhook secret.' });
@@ -414,7 +423,6 @@ export class MaxTrigger implements INodeType {
 			}
 
 			// Even a valid event may be delayed. It cannot prove current registration ownership.
-			const body = this.getBodyData() as IDataObject;
 			const updateTypes = triggerEvents(this);
 			const updateType = typeof body.update_type === 'string' ? body.update_type : undefined;
 			if (updateTypes.length > 0 && (!updateType || !updateTypes.includes(updateType))) {

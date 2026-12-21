@@ -156,9 +156,12 @@ export const buildMaxApiRequestOptions = (
 // Only retry on a different host when the TLS handshake failed before sending HTTP data.
 function missingIssuer(error: unknown): boolean {
 	const e = asRecord(error);
-	if (!e || e.response || e.statusCode || /^\d{3}$/.test(String(e.httpCode))) return false;
+	if (!e) return false;
+	for (const source of [e, asRecord(e.errorResponse), asRecord(e.cause)]) {
+		if (source && (source.response || source.statusCode ||
+			[source.status, source.httpCode].some(value => /^[1-5]\d{2}$/.test(String(value))))) return false;
+	}
 	const cause = asRecord(e.errorResponse) ?? asRecord(e.cause);
-	if (cause?.response || cause?.statusCode) return false;
 	return [
 		'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
 		'UNABLE_TO_GET_ISSUER_CERT',
@@ -222,16 +225,30 @@ export const maxApiRequest = async (
 			const status = Number.isInteger(httpCode) && httpCode >= 100 && httpCode <= 599
 				? httpCode
 				: extractMaxStatusCode(error) ?? extractMaxStatusCode(asRecord(error)?.errorResponse);
+			if (options.returnSubscriptionRefusal && method === 'POST' && path === '/subscriptions' &&
+				(status === 400 || status === 401 || status === 403 ||
+					(status === undefined && hasMaxErrorCode(error, 'ENOTFOUND')))) return { success: false };
 			if (unsubscribe && hasMaxErrorCode(error, 'not.found')) {
 				const removalStatus = status ?? extractMaxStatusCode(asRecord(error)?.cause);
-				if (removalStatus === undefined || removalStatus === 404) return { success: true };
+				if (removalStatus === undefined || removalStatus === 404) {
+					if (!options.returnFullResponse) return { success: true };
+					const source = asRecord(error);
+					const reply = asRecord(source?.response) ?? asRecord(source?.errorResponse) ??
+						asRecord(asRecord(source?.cause)?.response);
+					return {
+						success: true,
+						statusCode: removalStatus,
+						headers: reply?.headers,
+						body: reply?.data ?? reply?.body ?? { code: 'not.found' },
+					};
+				}
 			}
 			// A second attempt can create another scheduled post even with the same key.
 			if (status === 429 && !isScheduledPost(method, requestOptions.url) && retries < 3 && !options.ignoreHttpStatusErrors) {
 				await sleep(1000 * 2 ** retries++);
 				continue;
 			}
-			if (automatic && target === credentials && missingIssuer(error)) {
+			if (automatic && target === credentials && status === undefined && missingIssuer(error)) {
 				target = { ...credentials, apiDomain: 'legacy' };
 				continue;
 			}

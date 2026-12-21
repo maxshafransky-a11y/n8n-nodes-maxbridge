@@ -74,15 +74,21 @@ export const extractMaxErrorCode = (error: unknown): string | undefined => {
 	);
 };
 
+const fieldHint = (records: MaxErrorRecord[]): string | undefined => {
+	for (const record of records) {
+		if (typeof record.message === 'string' &&
+			/^(?:bad|invalid|missing) (?:chat_id|user_id|message_id|callback_id|scheduled_at|text|attachments)$/i.test(record.message))
+			return record.message;
+	}
+	return undefined;
+};
+
 export const extractMaxErrorMessage = (error: unknown): string => {
 	if (error instanceof Error && error.message) {
 		// Only echo field names from a fixed vocabulary. A server may include private input in its text.
 		if (/^Request failed with status code \d{3}$/i.test(error.message)) {
-			const detail = getNestedErrorRecords(error).slice(1).find(record =>
-				typeof record.message === 'string' &&
-				/^(?:bad|invalid|missing) (?:chat_id|user_id|message_id|callback_id|scheduled_at|text|attachments)$/i.test(record.message),
-			);
-			if (detail) return `${error.message}: ${detail.message}`;
+			const detail = fieldHint(getNestedErrorRecords(error).slice(1));
+			if (detail) return `${error.message}: ${detail}`;
 		}
 		return error.message;
 	}
@@ -160,23 +166,27 @@ const localErrors = new WeakSet<NodeApiError>();
 export const toMaxNodeApiError = (node: INode, error: unknown): NodeApiError => {
 	if (error instanceof NodeApiError && localErrors.has(error)) return error;
 	const root = asRecord(error);
-	const channelNotify = [error, root?.cause, root?.errorResponse]
-		.flatMap(getNestedErrorRecords)
-		.some((record) =>
-			[record.message, record.description, record.body, record.data, record.error].some(
-				(value) => typeof value === 'string' && value.includes('errors.send-message.channel-notify'),
-			),
-		);
+	const records = [error, root?.cause, root?.errorResponse].flatMap(getNestedErrorRecords);
+	const status = records.flatMap(r => [r.httpCode, r.statusCode, r.status])
+		.find(value => /^[1-5]\d{2}$/.test(String(value)));
+	const channelNotify = records.some((record) =>
+		[record.message, record.description, record.body, record.data, record.error].some(
+			(value) => typeof value === 'string' && value.includes('errors.send-message.channel-notify'),
+		),
+	);
 	let safe: NodeApiError;
 	if (channelNotify) {
 		const message = 'MAX channels require notifications. Enable Notify or omit notify in the request.';
 		safe = new NodeApiError(node, { message }, { message, httpCode: '400' });
-	} else if (error instanceof NodeApiError) {
+	} else if (error instanceof NodeApiError || status !== undefined || root?.response || root?.errorResponse) {
 		// n8n may retain an echoed request in description, context.data or cause.
 		const code = ['attachment.not.ready', 'not.found', 'ETIMEDOUT', 'ESOCKETTIMEDOUT', 'ECONNRESET', 'ECONNABORTED']
 			.find((value) => hasMaxErrorCode(error, value));
-		const httpCode = /^[1-5]\d{2}$/.test(String(error.httpCode)) ? String(error.httpCode) : undefined;
-		const message = httpCode ? `MAX request failed (HTTP ${httpCode}).` : 'MAX request failed.';
+		const httpCode = status === undefined ? undefined : String(status);
+		const hint = fieldHint(records);
+		const summary = httpCode === '403' ? 'Forbidden' :
+			httpCode ? `MAX request failed (HTTP ${httpCode}).` : 'MAX request failed.';
+		const message = hint ? `${summary} ${hint}.` : summary;
 		safe = new NodeApiError(node, code ? { message, code } : { message }, { message, httpCode });
 	} else {
 		const details = getMaxApiErrorDetails(error);

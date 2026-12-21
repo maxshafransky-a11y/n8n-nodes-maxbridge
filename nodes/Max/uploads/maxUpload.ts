@@ -163,7 +163,7 @@ export const maxUploadBinaryRequest = async (
 				? { retval: '1' }
 				: JSON.parse(body))
 			: body;
-		if (parsed && typeof parsed === 'object' && 'success' in parsed && parsed.success === false) {
+		if (parsed && typeof parsed === 'object' && 'success' in parsed && (parsed.success === false || parsed.success === 'false')) {
 			throw new Error('MAX rejected the upload.');
 		}
 		return parsed;

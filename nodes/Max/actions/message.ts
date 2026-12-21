@@ -203,8 +203,6 @@ export const executeMessageResource = async (
 									...getMaxAttachmentRetryOptions(additionalFields),
 								},
 							);
-							const id = normalizeMaxMessageOperationResponse(response).messageId;
-							if (typeof id === 'string') messageIds.push(id);
 						} catch (error) {
 							if (partIndex > 0)
 								throw new NodeOperationError(
@@ -213,6 +211,17 @@ export const executeMessageResource = async (
 									{ itemIndex },
 								);
 							throw toMaxNodeApiError(getMaxNode(context), error);
+						}
+						if (parts.length > 1) {
+							const id = normalizeMaxMessageOperationResponse(response).messageId;
+							if (typeof id !== 'string' || !id.trim()) {
+								throw new NodeOperationError(
+									getMaxNode(context),
+									`MAX did not confirm delivery of part ${partIndex + 1}. ${messageIds.length ? `Delivered IDs ${messageIds.join(', ')}. ` : ''}Check delivery before retrying.`,
+									{ itemIndex },
+								);
+							}
+							messageIds.push(id);
 						}
 					}
 

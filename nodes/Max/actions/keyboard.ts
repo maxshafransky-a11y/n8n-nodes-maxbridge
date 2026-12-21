@@ -42,21 +42,22 @@ export function linkButtonUrl(value: unknown, fail: Fail): string {
 	return url;
 }
 
-function buildButton(input: ButtonInput, fail: Fail): IDataObject {
+function buildButton(input: ButtonInput, reject: Fail, row: number, column: number): IDataObject {
+	const fail: Fail = message => reject(`Row ${row + 1}, button ${column + 1}. ${message}`);
 	if (!input || typeof input.text !== 'string') fail('Every button requires text.');
 	const text = input.text.trim();
 	if (text.length === 0 || text.length > 128) {
-		fail(`Button text must be 1–128 characters long (got "${text}")`);
+		fail('Button text must be 1–128 characters long.');
 	}
 	switch (input.type) {
 		case 'callback':
 		case 'clipboard': {
 			const payload = input.payload ?? '';
 			if (typeof payload !== 'string' || payload.length === 0) {
-				fail(`Button "${text}" of type ${input.type} needs a payload`);
+				fail('This button needs a payload.');
 			}
 			if (payload.length > 1024) {
-				fail(`Payload of button "${text}" is longer than 1024 characters`);
+				fail('Payload is longer than 1024 characters.');
 			}
 			return { type: input.type, text, payload };
 		}
@@ -77,7 +78,7 @@ function buildButton(input: ButtonInput, fail: Fail): IDataObject {
 		case 'request_contact':
 			return { type: input.type, text };
 		default:
-			return fail(`Unknown button type: ${String((input as ButtonInput).type)}`);
+			return fail('Unknown button type.');
 	}
 }
 
@@ -95,7 +96,7 @@ export function buildKeyboard(inputs: ButtonInput[], fail: Fail): IDataObject | 
 	}
 	const ordered = [...rows.keys()].sort((a, b) => a - b).map((row) => rows.get(row)!);
 	return keyboardFromRows(
-		ordered.map((row) => row.map((button) => buildButton(button, fail))),
+		ordered.map((row, i) => row.map((button, j) => buildButton(button, fail, i, j))),
 		fail,
 	);
 }
@@ -122,10 +123,10 @@ export function keyboardFromJson(value: unknown, fail: Fail): IDataObject | unde
 		);
 	}
 	if (parsed.length === 0) return undefined;
-	const rows = parsed.map((row: Array<ButtonInput & IDataObject>) => {
+	const rows = parsed.map((row: Array<ButtonInput & IDataObject>, i: number) => {
 		if (!row.length) fail('Each keyboard row needs a button.');
-		return row.map((button) => {
-			const checked = buildButton(button, fail);
+		return row.map((button, j) => {
+			const checked = buildButton(button, fail, i, j);
 			if (button.text.length > 128) fail('Button text must be 1–128 characters long.');
 			return button.type === 'link' ? { ...button, url: checked.url } : button;
 		});

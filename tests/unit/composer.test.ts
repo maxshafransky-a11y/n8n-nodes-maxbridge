@@ -94,7 +94,7 @@ const run = async () => {
 	context.helpers.httpRequestWithAuthentication = async (_auth, options) => {
 		calls.push(options.body);
 		if (calls.length === 2) throw new Error('failure');
-		return {};
+		return { message: { body: { mid: 'first' } } };
 	};
 	await assert.rejects(() => executeMessageResource(context, {}), /1 part\(s\) were already sent/);
 	assert.equal(calls.length, 2);

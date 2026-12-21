@@ -73,3 +73,31 @@ test('unsubscribe preserves response metadata when Return Full Response is enabl
 	const result = await maxApiRequest(context(reply), {}, 'DELETE', 'subscriptions', { returnFullResponse: true });
 	assert.deepEqual(result, { ...reply, success: true });
 });
+
+test('a known HTTP status precludes retry on a different host', async () => {
+	for (const status of [429, 500]) {
+		for (const reason of [{ status }, { cause: { status } }, { errorResponse: { status } }, { status: String(status) }]) {
+			let attempts = 0;
+			const ctx = { getNode: () => node, helpers: { httpRequestWithAuthentication: async () => {
+				attempts++;
+				throw { code: 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY', ...reason };
+			} } };
+			await assert.rejects(maxApiRequest(ctx, {}, 'POST', '/scheduled-messages'));
+			assert.equal(attempts, 1);
+		}
+	}
+});
+
+test('idempotent unsubscribe keeps available metadata on HTTP exceptions', async () => {
+	const data = { code: 'not.found' };
+	for (const error of [
+		{ response: { status: 404, headers: { 'x-id': 'test' }, data } },
+		{ httpCode: '404', errorResponse: { headers: { 'x-id': 'test' }, body: data } },
+	]) {
+		const result = await maxApiRequest(context(error, true), {}, 'DELETE', '/subscriptions', { returnFullResponse: true });
+		assert.equal(result.success, true);
+		assert.equal(result.statusCode, 404);
+		assert.equal(result.headers['x-id'], 'test');
+		assert.deepEqual(result.body, data);
+	}
+});
