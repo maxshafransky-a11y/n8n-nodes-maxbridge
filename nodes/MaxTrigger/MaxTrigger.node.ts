@@ -466,16 +466,17 @@ export class MaxTrigger implements INodeType {
 				return true;
 			}),
 			async delete(this: IHookFunctions): Promise<boolean> {
-				const credentials = (await this.getCredentials('maxApi')) as MaxApiCredentialsShape;
 				const staticData = subscriptionState(this);
 				const webhookUrl = staticData[TRIGGER_STATIC_SUBSCRIPTION_URL];
 				if (typeof webhookUrl !== 'string' || !webhookUrl) return true;
 				if (this.getMode?.() === 'internal') {
-					if (failedActivation.has(staticData)) throw occupiedPath(this);
+					// Let n8n 2 remove the failed local route without touching MAX or the saved state.
+					if (failedActivation.has(staticData)) return true;
 					// A legacy host can reload URL-only data during cleanup after a failed path change.
 					if (staticData.subscriptionTime === undefined && staticData.manualSecret === undefined &&
 						listenerUrl(this) !== webhookUrl) throw occupiedPath(this);
 				}
+				const credentials = (await this.getCredentials('maxApi')) as MaxApiCredentialsShape;
 				if (staticData.removalPending) {
 					const list = (await maxApiRequest(this, credentials, 'GET', '/subscriptions')) as IDataObject;
 					if (!Array.isArray(list?.subscriptions) || findMaxSubscriptionByUrl(list, webhookUrl))

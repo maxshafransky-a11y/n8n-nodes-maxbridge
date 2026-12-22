@@ -182,7 +182,9 @@ test('failed activation cannot delete a working URL in the same n8n cleanup cont
 		};
 		await assert.rejects(hook.checkExists.call(f.context));
 		const cleanup = { ...f.context, getMode: () => 'internal', getActivationMode: () => 'update' };
-		await hook.delete.call(cleanup).catch(() => {});
+		// n8n 2 removes its local route only after the cleanup hook resolves.
+		assert.equal(await hook.delete.call(cleanup), true);
+		assert.equal(f.context.getWorkflowStaticData().subscriptionUrl, path);
 		assert.equal(f.calls.includes('DELETE'), false);
 	}
 });
