@@ -79,6 +79,7 @@ const clearStoredSubscription = (staticData: IDataObject): void => {
 	// n8n can delete and re-create a listener during a restart.
 	if (staticData.generatedSecret) staticData.generatedSecretUrl = staticData[TRIGGER_STATIC_SUBSCRIPTION_URL];
 	delete staticData[TRIGGER_STATIC_SUBSCRIPTION_URL];
+	delete staticData.subscriptionTime;
 	delete staticData.manualSecret;
 	delete staticData.secretHash;
 };
@@ -136,7 +137,7 @@ function savedSubscriptions(ctx: IHookFunctions | IWebhookFunctions): IDataObjec
 	const key = 'maxBridge:' + createHash('sha256').update(identity).digest('hex');
 	if (!global[key]) {
 		const saved: IDataObject = {};
-		for (const field of ['subscriptionUrl', 'generatedSecret', 'generatedSecretUrl', 'manualSecret', 'secretHash', 'testSubscription', 'removalPending']) {
+		for (const field of ['subscriptionUrl', 'subscriptionTime', 'generatedSecret', 'generatedSecretUrl', 'manualSecret', 'secretHash', 'testSubscription', 'removalPending']) {
 			if (data[field] !== undefined) {
 				saved[field] = data[field];
 				delete data[field];
@@ -153,10 +154,40 @@ const occupiedPath = (ctx: IHookFunctions) =>
 		'This webhook path is already registered with MAX. Choose another path or verify the old registration before removing it.',
 	);
 
-async function removeSubscription(ctx: IHookFunctions, credentials: MaxApiCredentialsShape, url: string) {
-	const result = (await maxApiRequest(ctx, credentials, 'DELETE', '/subscriptions', {
-		query: { url },
-	})) as IDataObject;
+function creationTime(value: unknown): number | undefined {
+	return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+// A deletion error can discard in-memory changes in n8n. Compare against the last saved registration.
+function checkedSubscription(ctx: IHookFunctions, response: IDataObject, url: string, expected: unknown) {
+	if (!Array.isArray(response?.subscriptions)) throw occupiedPath(ctx);
+	if (response.subscriptions.filter(entry => entry?.url === url).length > 1) throw occupiedPath(ctx);
+	const current = findMaxSubscriptionByUrl(response, url);
+	if (current && expected !== undefined && (expected === null || creationTime(current.time) !== expected))
+		throw occupiedPath(ctx);
+	return current;
+}
+
+async function readRegistration(ctx: IHookFunctions, credentials: MaxApiCredentialsShape, url: string, expected?: unknown) {
+	const list = await maxApiRequest(ctx, credentials, 'GET', '/subscriptions');
+	return checkedSubscription(ctx, list as IDataObject, url, expected);
+}
+
+const uncertainRequest = (error: unknown) =>
+	['ETIMEDOUT', 'ESOCKETTIMEDOUT', 'ECONNRESET', 'ECONNABORTED'].some(code => hasMaxErrorCode(error, code));
+
+async function removeSubscription(ctx: IHookFunctions, credentials: MaxApiCredentialsShape, url: string, expected?: unknown) {
+	if (expected !== undefined && !await readRegistration(ctx, credentials, url, expected)) return;
+	let result: IDataObject;
+	try {
+		result = (await maxApiRequest(ctx, credentials, 'DELETE', '/subscriptions', {
+			query: { url },
+		})) as IDataObject;
+	} catch (error) {
+		// A lost response is not a reason to repeat DELETE. Only absence confirms cleanup.
+		if (uncertainRequest(error) && !await readRegistration(ctx, credentials, url, expected)) return;
+		throw toMaxNodeApiError(getMaxTriggerNode(ctx), error);
+	}
 	if (result?.success !== true)
 		throw new NodeOperationError(getMaxTriggerNode(ctx), 'MAX did not confirm removal of the webhook.');
 }
@@ -182,10 +213,7 @@ async function confirmSubscription(
 			body, returnSubscriptionRefusal: true,
 		})) as IDataObject;
 	} catch (error) {
-		const uncertain = ['ETIMEDOUT', 'ESOCKETTIMEDOUT', 'ECONNRESET', 'ECONNABORTED'].some(
-			(code) => hasMaxErrorCode(error, code),
-		);
-		if (!newPath || !uncertain) throw toMaxNodeApiError(getMaxTriggerNode(ctx), error);
+		if (!newPath || !uncertainRequest(error)) throw toMaxNodeApiError(getMaxTriggerNode(ctx), error);
 		// A read-back cannot confirm ownership or the secret. Never overwrite an ambiguous registration.
 		const current = await maxApiRequest(ctx, credentials, 'GET', '/subscriptions');
 		const found = findMaxSubscriptionByUrl(current, url);
@@ -280,13 +308,17 @@ export class MaxTrigger implements INodeType {
 				}
 
 				const staticData = subscriptionState(this);
-				const response = await maxApiRequest(this, credentials, 'GET', '/subscriptions');
-				const subscription = findMaxSubscriptionByUrl(response, webhookUrl);
+				const sameUrl = staticData[TRIGGER_STATIC_SUBSCRIPTION_URL] === webhookUrl;
+				const subscription = await readRegistration(this, credentials, webhookUrl,
+					sameUrl ? staticData.subscriptionTime : undefined);
 
 				if (subscription) {
 					if (staticData.removalPending) return false;
 					const manual = normalizeMaxWebhookSecret(triggerField(this, 'webhookSecret'));
-					if (staticData[TRIGGER_STATIC_SUBSCRIPTION_URL] !== webhookUrl) throw occupiedPath(this);
+					if (!sameUrl) throw occupiedPath(this);
+					// Older versions stored only the URL. Keep their first observed MAX timestamp.
+					const time = creationTime(subscription.time);
+					if (time !== undefined && staticData.subscriptionTime === undefined) staticData.subscriptionTime = time;
 					// On restore, replacing a working 0.1.5 URL can make n8n remove it on activation failure.
 					const activation = this.getActivationMode?.();
 					if ((activation === 'init' || activation === 'activate' || activation === 'leadershipChange') &&
@@ -335,7 +367,7 @@ export class MaxTrigger implements INodeType {
 				if (staticData.removalPending) {
 					const list = (await maxApiRequest(this, credentials, 'GET', '/subscriptions')) as IDataObject;
 					if (!Array.isArray(list?.subscriptions)) throw occupiedPath(this);
-					const current = findMaxSubscriptionByUrl(list, previous as string);
+					const current = checkedSubscription(this, list, previous as string, staticData.subscriptionTime);
 					if (current) {
 						// GET never proves the secret. Only resume listening, without writing to MAX.
 						if (previous === webhookUrl && staticData.manualSecret === !!manual &&
@@ -346,6 +378,9 @@ export class MaxTrigger implements INodeType {
 					clearStoredSubscription(staticData);
 					delete staticData.removalPending;
 					previous = undefined;
+				}
+				if (typeof previous === 'string' && staticData.subscriptionTime !== undefined) {
+					await readRegistration(this, credentials, previous, staticData.subscriptionTime);
 				}
 				const stageLegacySecret = !manual && previous === webhookUrl &&
 					staticData.manualSecret === undefined && !saved;
@@ -362,9 +397,18 @@ export class MaxTrigger implements INodeType {
 						? 'MAX rejected the webhook subscription request.'
 						: 'MAX did not confirm the webhook subscription.');
 				}
+				// POST confirms the write but does not return the registration timestamp.
+				let registeredAt: number | null | undefined;
+				try {
+					const entry = await readRegistration(this, credentials, webhookUrl);
+					registeredAt = entry ? creationTime(entry.time) : null;
+				} catch {
+					// Keep the signed listener usable. Block destructive changes without a matching read.
+					registeredAt = null;
+				}
 				if (typeof previous === 'string' && previous && previous !== webhookUrl) {
 					try {
-						await removeSubscription(this, credentials, previous);
+						await removeSubscription(this, credentials, previous, staticData.subscriptionTime);
 					} catch (error) {
 						// A timeout can arrive after MAX removed the previous subscription.
 						staticData.removalPending = true;
@@ -372,7 +416,7 @@ export class MaxTrigger implements INodeType {
 						if (!findMaxSubscriptionByUrl(current, webhookUrl))
 							throw toMaxNodeApiError(getMaxTriggerNode(this), error);
 						if (findMaxSubscriptionByUrl(current, previous)) {
-							await removeSubscription(this, credentials, webhookUrl);
+							await removeSubscription(this, credentials, webhookUrl, registeredAt);
 							throw toMaxNodeApiError(getMaxTriggerNode(this), error);
 						}
 					}
@@ -388,6 +432,8 @@ export class MaxTrigger implements INodeType {
 					staticData.generatedSecret = webhookSecret;
 				}
 				staticData[TRIGGER_STATIC_SUBSCRIPTION_URL] = webhookUrl;
+				if (registeredAt === undefined) delete staticData.subscriptionTime;
+				else staticData.subscriptionTime = registeredAt;
 				return true;
 			},
 			async delete(this: IHookFunctions): Promise<boolean> {
@@ -402,7 +448,7 @@ export class MaxTrigger implements INodeType {
 					delete staticData.removalPending;
 				} else {
 					try {
-						await removeSubscription(this, credentials, webhookUrl);
+						await removeSubscription(this, credentials, webhookUrl, staticData.subscriptionTime);
 					} catch (error) {
 						staticData.removalPending = true;
 						throw error instanceof NodeOperationError ? error : toMaxNodeApiError(getMaxTriggerNode(this), error);

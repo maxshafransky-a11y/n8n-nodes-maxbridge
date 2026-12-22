@@ -46,6 +46,7 @@ async function run() {
 	let uncertain: string[] | undefined;
 	let readAfterTimeout = false;
 	const calls: any[] = [];
+	const registered = new Set<string>();
 	const ctx = {
 		getMode: () => (internal ? 'internal' : test ? 'manual' : 'trigger'),
 		getNodeWebhookUrl: () => resolve(path, test),
@@ -66,7 +67,10 @@ async function run() {
 					readAfterTimeout = false;
 					return { subscriptions: uncertain.map((url) => ({ url })) };
 				}
-				if (o.method === 'GET') return { subscriptions: occupied ? [{ url: resolve(path, test) }] : [] };
+				if (o.method === 'GET') return { subscriptions: occupied ? [{ url: resolve(path, test) }] :
+					[...registered].map(url => ({ url })) };
+				if (!reject && o.method === 'POST') registered.add(o.body.url);
+				if (!reject && o.method === 'DELETE') registered.delete(o.qs.url);
 				return { success: !reject };
 			},
 		},
@@ -105,16 +109,18 @@ async function run() {
 	assert.ok(state.generatedSecret === secret);
 	reject = false;
 	await hook.create.call(ctx);
-	assert.equal(calls.at(-2).body.url, resolve(path));
+	assert.equal(calls.at(-3).body.url, resolve(path));
+	assert.equal(calls.at(-2).method, 'GET');
 	assert.equal(calls.at(-1).qs.url, old);
 	assert.equal(state.subscriptionUrl, resolve(path));
 	const rotated = state.generatedSecret;
 	assert.ok(rotated && rotated !== secret);
-	assert.ok(calls.at(-2).body.secret === rotated);
+	assert.ok(calls.at(-3).body.secret === rotated);
 	assert.ok((await trigger.webhook.call(previousKeyRequest)).noWebhookResponse);
 	test = true;
 	await hook.create.call(ctx);
-	assert.equal(calls.at(-1).body.url, resolve(path, true));
+	assert.equal(calls.at(-2).body.url, resolve(path, true));
+	assert.equal(calls.at(-1).method, 'GET');
 	internal = true;
 	await hook.delete.call(ctx);
 	assert.equal(calls.at(-1).qs.url, resolve(path, true));
@@ -130,10 +136,11 @@ async function run() {
 	assert.equal(calls.at(-1).qs.url, resolve(path));
 	assert.equal(state.subscriptionUrl, previous);
 	uncertain = [resolve(path)];
+	registered.delete(previous);
 	const beforeRecovery = calls.length;
 	await hook.create.call(ctx);
 	// No old registration remains on read-back. Never delete it again.
-	assert.deepEqual(calls.slice(beforeRecovery).map((call: any) => call.method), ['GET', 'GET', 'POST']);
+	assert.deepEqual(calls.slice(beforeRecovery).map((call: any) => call.method), ['GET', 'GET', 'POST', 'GET']);
 	assert.equal(state.subscriptionUrl, resolve(path));
 	assert.ok(state.generatedSecret !== rotated);
 	uncertain = undefined;
@@ -147,6 +154,8 @@ async function run() {
 	await hook.create.call(ctx);
 	assert.ok(state.generatedSecret !== retained);
 	state = { generatedSecret: retained };
+	await assert.rejects(hook.create.call(ctx), /already registered/i);
+	registered.clear();
 	await hook.create.call(ctx);
 	assert.ok(state.generatedSecret !== retained);
 	console.log('n8n default URL, custom path, rename and test isolation passed');

@@ -165,6 +165,10 @@ MIT. The [license](https://github.com/maxshafransky-a11y/n8n-nodes-maxbridge/blo
 
 ### Reactivating a webhook
 
+MAX Bridge remembers the creation time reported by MAX for a registration. After a successful registration it reads the subscription back. For a saved 0.1.5 URL it records the first available timestamp without forcing a new registration. A changed timestamp, an ambiguous registration list or a missing previously recorded time blocks automatic replacement and deletion. If a removal times out, the node checks whether the URL is gone before clearing its state.
+
+Use one unique webhook URL per workflow. A timestamp cannot identify the owner before the first observation or prevent changes between checking and deleting a URL. Keep the original credentials, path, secret and saved workflow data during upgrades. If the node cannot verify a registration, check the address in MAX before changing it or use a new path.
+
 After an unconfirmed removal, a matching signed listener can resume without replacing the registration. If the original registration was unsigned or the path changed, verify ownership before reactivating. Never delete a registration based solely on a matching URL. A signed event may be delayed, so it cannot clear an uncertain removal. Before changing filters, confirm the registered address with the owner and resolve the old registration in MAX. Reactivate once MAX no longer lists it. If activation fails after renaming, restore the original name and check the registration before retrying. An active workflow status alone does not confirm delivery. MAX may retry delivery. For actions that must run once, record processed callback IDs in a persistent store before performing the action.
 
 Automatic secrets are tied to the exact webhook URL. Reactivation at the same address can reuse the secret. Changing the host or path generates a new one. A saved secret with no known address is replaced at registration. Manual secrets remain user-controlled. Keep a backup of the workflow and its static data before changing a live URL.

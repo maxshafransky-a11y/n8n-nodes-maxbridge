@@ -36,3 +36,59 @@ jobs:
         run: |
           pnpm run scan
           pnpm run scan:local
+
+  n8n-compatibility:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        n8n: ['2.48.5', '3.6.6']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+      - name: Build archive and fetch the pinned baseline
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm run build
+          mkdir -p "$RUNNER_TEMP/maxbridge-compat"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/maxbridge-compat" --json > "$RUNNER_TEMP/maxbridge-compat/pack.json"
+          mv "$RUNNER_TEMP/maxbridge-compat/$(node -p "require(process.env.RUNNER_TEMP + '/maxbridge-compat/pack.json')[0].filename")" "$RUNNER_TEMP/maxbridge-compat/candidate.tgz"
+          curl --fail --silent --show-error --location https://registry.npmjs.org/n8n-nodes-maxbridge/-/n8n-nodes-maxbridge-0.1.5.tgz -o "$RUNNER_TEMP/maxbridge-compat/legacy.tgz"
+          echo '31f0f970c8f40acecaffdfd0ace2fc0b57bf47a33393b29a55f018816f56ed59  legacy.tgz' | (cd "$RUNNER_TEMP/maxbridge-compat" && sha256sum -c -)
+      - name: Run isolated tests with n8n ${{ matrix.n8n }}
+        env:
+          N8N_VERSION: ${{ matrix.n8n }}
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --entrypoint sh \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/source,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/maxbridge-compat,dst=/archives,readonly" \
+            "docker.n8n.io/n8nio/n8n:$N8N_VERSION" -ec '
+              export NODE_PATH=/usr/local/lib/node_modules/n8n/node_modules
+              mkdir -p /tmp/candidate /tmp/legacy /tmp/project
+              tar -xzf /archives/candidate.tgz -C /tmp/candidate
+              tar -xzf /archives/legacy.tgz -C /tmp/legacy
+              cp -R /source/tests /tmp/project/tests
+              cp -R /source/.github /tmp/project/.github
+              cp /source/package.json /source/pnpm-lock.yaml /source/pnpm-workspace.yaml /source/LICENSE /source/LICENSE.md /tmp/project/
+              cp -R /tmp/candidate/package/dist /tmp/project/dist
+              cd /tmp/project
+              echo "n8n $(node -p "require(\"/usr/local/lib/node_modules/n8n/package.json\").version") node $(node --version)"
+              node tests/unit/transport.test.cjs
+              node tests/unit/message-helpers.test.cjs
+              node tests/unit/message-retry.test.cjs
+              node tests/unit/action-execution.test.cjs
+              node --test --test-concurrency=2 tests/unit/*.test.ts
+              node tests/integration/maxTrigger.test.cjs
+              node --test --test-concurrency=2 tests/integration/*.test.ts
+              node tests/release/legacy-compat.ts
+            '

@@ -58,7 +58,7 @@ test('upgrade URL-only state once without dropping a working URL', async () => {
 		assert.deepEqual(state, { subscriptionUrl: url });
 		await hook.create.call(ctx);
 		assert.equal(await hook.checkExists.call(ctx), true);
-		assert.deepEqual(requests.map((r: any) => r.method), ['GET', 'POST', 'GET']);
+		assert.deepEqual(requests.map((r: any) => r.method), ['GET', 'POST', 'GET', 'GET']);
 		const actual = requests[1].body.secret;
 		assert.ok(actual && (!manual || actual === manual));
 		assert.equal(await deliver(actual), true);

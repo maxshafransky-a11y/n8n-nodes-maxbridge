@@ -34,8 +34,8 @@ async function main() {
 		}),
 		helpers: {
 			httpRequestWithAuthentication: async (_: string, req: any) => {
-				sent = req;
 				if (req.method !== 'GET') {
+					sent = req;
 					if (success) registered = req.method === 'POST';
 					return { success };
 				}
