@@ -13,7 +13,7 @@ import type {
 } from 'n8n-workflow';
 import { NodeConnectionTypes, NodeOperationError, ObservableObject, randomString } from 'n8n-workflow';
 
-import { hasMaxErrorCode, toMaxNodeApiError } from '../Max/errors/maxApiError';
+import { extractMaxStatusCode, hasMaxErrorCode, toMaxNodeApiError } from '../Max/errors/maxApiError';
 import type { MaxApiCredentialsShape } from '../Max/transport/maxApiRequest';
 import { maxApiRequest } from '../Max/transport/maxApiRequest';
 import {
@@ -422,7 +422,11 @@ export class MaxTrigger implements INodeType {
 				// POST confirms the write but does not return the registration timestamp.
 				let entry;
 				try {
-					entry = await readRegistration(this, credentials, webhookUrl);
+					entry = await readRegistration(this, credentials, webhookUrl).catch((error: unknown) => {
+						// Retry the observation once, never the confirmed write.
+						if (!uncertainRequest(error) && extractMaxStatusCode(error) !== 503) throw error;
+						return readRegistration(this, credentials, webhookUrl);
+					});
 				} catch (error) {
 					if (previous) staticData.removalPending = true;
 					throw toMaxNodeApiError(getMaxTriggerNode(this), error);

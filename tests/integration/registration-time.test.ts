@@ -224,3 +224,35 @@ test('after losing DELETE A a changed registration B cannot be adopted', async (
 		assert.notEqual(f.context.getWorkflowStaticData().subscriptionUrl, path + '-next');
 	}
 });
+
+test('a transient read failure after confirmed POST retries only the read', async () => {
+	for (const version of [1, 2]) {
+		for (const fault of ['timeout', 'unavailable', 'persistent', 'forbidden', 'conflict']) {
+			const f = fixture(version);
+			const original = f.context.helpers.httpRequestWithAuthentication;
+			const methods: string[] = [];
+			let posted = false;
+			let reads = 0;
+			f.context.helpers.httpRequestWithAuthentication = async (id, o) => {
+				methods.push(o.method);
+				if (o.method === 'POST') posted = true;
+				if (posted && o.method === 'GET') {
+					if (++reads === 1 || fault === 'persistent') {
+						if (fault === 'timeout') throw Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' });
+						throw { response: { status: fault === 'forbidden' ? 403 : 503 } };
+					}
+					if (fault === 'conflict') return { subscriptions: [{ url: path, time: 1700000000001, update_types: ['bot_started'] }] };
+				}
+				return original(id, o);
+			};
+			if (fault === 'timeout' || fault === 'unavailable') {
+				assert.equal(await hook.create.call(f.context), true);
+				assert.equal(f.context.getWorkflowStaticData().subscriptionTime, 1700000000000);
+			} else {
+				await assert.rejects(hook.create.call(f.context));
+				assert.equal(f.context.getWorkflowStaticData().subscriptionUrl, undefined);
+			}
+			assert.deepEqual(methods, fault === 'forbidden' ? ['GET', 'POST', 'GET'] : ['GET', 'POST', 'GET', 'GET']);
+		}
+	}
+});
