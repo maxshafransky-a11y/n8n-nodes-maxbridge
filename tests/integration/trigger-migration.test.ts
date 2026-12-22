@@ -76,7 +76,7 @@ test('a matching URL alone never proves registration ownership', async () => {
 			else delete f.state.subscriptionUrl;
 			await assert.rejects(hook.checkExists.call(f.ctx), /already registered/i);
 			await assert.rejects(hook.create.call(f.ctx), /already registered/i);
-			assert.deepEqual(f.requests.map(r => r.method), ['GET', 'GET']);
+			assert.deepEqual(f.requests.map(r => r.method), previous ? ['GET', 'GET', 'GET'] : ['GET', 'GET']);
 			assert.equal(f.state.subscriptionUrl, previous);
 		}
 	}

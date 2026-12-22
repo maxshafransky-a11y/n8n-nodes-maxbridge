@@ -165,6 +165,8 @@ MIT. The [license](https://github.com/maxshafransky-a11y/n8n-nodes-maxbridge/blo
 
 ### Reactivating a webhook
 
+When moving a trigger, first activate it on the original URL and check delivery. The node reads the new address and its event filters back before retiring the previous address. Trigger registration and removal stop on HTTP 429. Check the subscriptions and wait before retrying. The default n8n activation service can reuse the failed activation context to protect the old registration during cleanup. A host that reloads URL-only state loses this context. Do not transfer the old address to another workflow during an upgrade or after a failed activation.
+
 MAX Bridge remembers the creation time reported by MAX for a registration. After a successful registration it reads the subscription back. For a saved 0.1.5 URL it records the first available timestamp without forcing a new registration. A changed timestamp, an ambiguous registration list or a missing previously recorded time blocks automatic replacement and deletion. If a removal times out, the node checks whether the URL is gone before clearing its state.
 
 Use one unique webhook URL per workflow. A timestamp cannot identify the owner before the first observation or prevent changes between checking and deleting a URL. Keep the original credentials, path, secret and saved workflow data during upgrades. If the node cannot verify a registration, check the address in MAX before changing it or use a new path.

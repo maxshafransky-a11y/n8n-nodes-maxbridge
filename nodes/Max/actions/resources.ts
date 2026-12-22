@@ -17,7 +17,8 @@ export async function executeAdditionalResource(
 			const param = (name: string, fallback?: unknown): unknown =>
 				ctx.getNodeParameter(name, i, fallback as never);
 			const required = (name: string, label: string): string => {
-				const value = String(param(name, '')).trim();
+				const raw = param(name, '');
+				const value = typeof raw === 'string' || Number.isFinite(raw) ? String(raw).trim() : '';
 				if (!value) throw new NodeOperationError(getMaxNode(ctx), `${label} is required`, { itemIndex: i });
 				return value;
 			};

@@ -108,7 +108,8 @@ export const executeMessageResource = async (
 			let response: unknown;
 			const extra: IDataObject = {};
 			const requiredId = (field: string) => {
-				const value = String(context.getNodeParameter(field, itemIndex, '')).trim();
+				const raw = context.getNodeParameter(field, itemIndex, '');
+				const value = typeof raw === 'string' || Number.isFinite(raw) ? String(raw).trim() : '';
 				if (!value)
 					throw new NodeOperationError(getMaxNode(context), 'A message or callback ID is required.', {
 						itemIndex,

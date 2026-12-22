@@ -65,10 +65,10 @@ async function run() {
 				}
 				if (uncertain && o.method === 'GET' && readAfterTimeout) {
 					readAfterTimeout = false;
-					return { subscriptions: uncertain.map((url) => ({ url })) };
+					return { subscriptions: uncertain.map((url) => ({ url, update_types: ['message_created'] })) };
 				}
 				if (o.method === 'GET') return { subscriptions: occupied ? [{ url: resolve(path, test) }] :
-					[...registered].map(url => ({ url })) };
+					[...registered].map(url => ({ url, update_types: ['message_created'] })) };
 				if (!reject && o.method === 'POST') registered.add(o.body.url);
 				if (!reject && o.method === 'DELETE') registered.delete(o.qs.url);
 				return { success: !reject };

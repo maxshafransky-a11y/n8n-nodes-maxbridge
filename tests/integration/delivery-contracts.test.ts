@@ -27,10 +27,25 @@ function fixture(params: any, keep = false) {
 	const ctx = {
 		getNode: () => ({ name: 'MAX', typeVersion: 1 }), getCredentials: async () => ({}),
 		getInputData: () => [{ json: {}, binary }], continueOnFail: () => keep,
-		getNodeParameter: (name: string, _: number, fallback: unknown) => values[name] ?? fallback,
+		getNodeParameter: (name: string, _: number, fallback: unknown) => Object.hasOwn(values, name) ? values[name] : fallback,
 		helpers,
 	};
 	return { fields, calls, helpers, responses, run: async () => (await node.execute.call(ctx))[0][0].json };
+}
+
+for (const [resource, field] of [['message', 'messageId'], ['video', 'videoId']]) {
+	test('invalid expression values cannot become literal IDs for ' + resource, async () => {
+		for (const value of [null, undefined, false, {}, ['id'], Infinity, NaN]) {
+			const f = fixture({ resource, operation: 'get', [field]: value });
+			await assert.rejects(f.run(), /required/i);
+			assert.deepEqual(f.calls, []);
+		}
+		for (const value of [42, 'abc']) {
+			const f = fixture({ resource, operation: 'get', [field]: value });
+			await f.run();
+			assert.equal(f.calls.length, 1);
+		}
+	});
 }
 
 const file = (binaryPropertyName: unknown) => ({ attachment: [{ source: 'binary', binaryPropertyName, mediaType: 'video' }] });

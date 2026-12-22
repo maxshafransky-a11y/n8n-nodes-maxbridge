@@ -119,3 +119,106 @@ test('a duplicate URL in the registration list never permits a write', async () 
 	await assert.rejects(hook.delete.call(f.context));
 	assert.ok(f.calls.every(method => method === 'GET'));
 });
+
+for (const mode of ['absent', 'different', 'unreadable']) {
+	test('an unverified new URL cannot retire the original registration: ' + mode, async () => {
+		const f = fixture(1);
+		await hook.create.call(f.context);
+		f.move();
+		const original = f.context.helpers.httpRequestWithAuthentication;
+		let posted = false;
+		f.context.helpers.httpRequestWithAuthentication = async (id, o) => {
+			const result: any = await original(id, o);
+			if (o.method === 'POST') posted = true;
+			if (posted && o.method === 'GET') {
+				if (mode === 'unreadable') throw new Error('offline');
+				if (mode === 'different') result.subscriptions.push({
+					url: path + '-next', time: 1700000001000, update_types: ['bot_added'],
+				});
+			}
+			return result;
+		};
+		f.calls.length = 0;
+		await assert.rejects(hook.create.call(f.context));
+		assert.equal(posted, true);
+		assert.equal(f.context.getWorkflowStaticData().subscriptionUrl, path);
+		await hook.delete.call(f.context).catch(() => {});
+		assert.equal(f.calls.includes('DELETE'), false);
+		assert.equal(f.calls.filter(m => m === 'POST').length, 1);
+	});
+}
+
+for (const operation of ['create', 'delete'] as const) {
+	test('HTTP 429 does not repeat Trigger ' + operation + ' against a replaced URL', async () => {
+		const f = fixture(2);
+		if (operation === 'delete') await hook.create.call(f.context);
+		const original = f.context.helpers.httpRequestWithAuthentication;
+		let writes = 0;
+		f.context.helpers.httpRequestWithAuthentication = async (id, o) => {
+			if (o.method !== 'GET' && ++writes === 1) {
+				f.change(1700000000005);
+				throw { response: { status: 429 } };
+			}
+			return original(id, o);
+		};
+		await assert.rejects(hook[operation].call(f.context));
+		assert.equal(writes, 1);
+	});
+}
+
+test('failed activation cannot delete a working URL in the same n8n cleanup context', async () => {
+	for (const scenario of ['offline', 'occupied']) {
+		const f = fixture(1, true);
+		const original = f.context.helpers.httpRequestWithAuthentication;
+		if (scenario === 'occupied') f.move();
+		let initial = true;
+		f.context.helpers.httpRequestWithAuthentication = async (id, o) => {
+			if (initial) {
+				initial = false;
+				if (scenario === 'offline') throw new Error('offline');
+				return { subscriptions: [{ url: path + '-next', time: 1710000000000 }] };
+			}
+			return original(id, o);
+		};
+		await assert.rejects(hook.checkExists.call(f.context));
+		const cleanup = { ...f.context, getMode: () => 'internal', getActivationMode: () => 'update' };
+		await hook.delete.call(cleanup).catch(() => {});
+		assert.equal(f.calls.includes('DELETE'), false);
+	}
+});
+
+test('an unobserved 0.1.5 URL cannot be deleted by a new path after reloading old data', async () => {
+	const f = fixture(1, true);
+	f.move();
+	await assert.rejects(hook.create.call(f.context));
+	const cleanup = { ...f.context, getMode: () => 'internal', getActivationMode: () => 'update' };
+	// A legacy manager may reload pristine 0.1.5 state rather than pass the in-memory marker.
+	cleanup.getWorkflowStaticData = () => ({ subscriptionUrl: path });
+	await hook.delete.call(cleanup).catch(() => {});
+	assert.ok(f.calls.every(m => m === 'GET'));
+});
+
+test('after losing DELETE A a changed registration B cannot be adopted', async () => {
+	for (const error of [{ code: 'ETIMEDOUT' }, { response: { status: 500 } }]) {
+		const f = fixture(1);
+		await hook.create.call(f.context);
+		f.move();
+		let created = false;
+		let removed = false;
+		f.context.helpers.httpRequestWithAuthentication = async (_, request) => {
+			if (request.method === 'POST') created = true;
+			if (request.method === 'DELETE') {
+				removed = true;
+				throw error;
+			}
+			if (request.method === 'GET') return { subscriptions: [
+				...removed ? [] : [{ url: path, time: 1700000000000 }],
+				...created ? [{ url: path + '-next', time: removed ? 1700000000002 : 1700000000001 }] : [],
+			] };
+			return { success: true };
+		};
+		await assert.rejects(hook.create.call(f.context));
+		assert.equal(removed, true);
+		assert.notEqual(f.context.getWorkflowStaticData().subscriptionUrl, path + '-next');
+	}
+});

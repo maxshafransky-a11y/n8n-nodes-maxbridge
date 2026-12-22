@@ -18,6 +18,7 @@ export interface MaxApiRequestOptions {
 	arrayFormat?: IHttpRequestOptions['arrayFormat'];
 	ignoreHttpStatusErrors?: IHttpRequestOptions['ignoreHttpStatusErrors'];
 	returnSubscriptionRefusal?: boolean;
+	retryOnRateLimit?: boolean;
 	json?: boolean;
 	returnFullResponse?: boolean;
 	timeout?: number;
@@ -241,7 +242,8 @@ export const maxApiRequest = async (
 				}
 			}
 			// A second attempt can create another scheduled post even with the same key.
-			if (status === 429 && !isScheduledPost(method, requestOptions.url) && retries < 3 && !options.ignoreHttpStatusErrors) {
+			if (status === 429 && options.retryOnRateLimit !== false && !isScheduledPost(method, requestOptions.url)
+				&& retries < 3 && !options.ignoreHttpStatusErrors) {
 				await sleep(1000 * 2 ** retries++);
 				continue;
 			}

@@ -54,6 +54,19 @@ async function run(fields: any) {
 	return (await executeMessageResource(ctx, {}))[0].json;
 }
 async function check() {
+	{
+		const buttons = { type: 'inline_keyboard', payload: { buttons: [[{ type: 'callback', text: 'OK', payload: 'ok' }]] } };
+		const file = { type: 'file', payload: { token: 'fixture' } };
+		const original = [file, buttons];
+		await run({ text: 'x'.repeat(4001), additionalFields: { splitLongText: true, attachmentsJson: original } });
+		assert.equal(calls.length, 2);
+		// Legacy Attachments JSON keeps the original keyboard with the media on part one.
+		assert.deepEqual(calls[0].body.attachments, [file, buttons]);
+		assert.equal(calls[1].body.attachments, undefined);
+		assert.deepEqual(original, [file, buttons]);
+		await run({ text: 'short', additionalFields: { splitLongText: true, attachmentsJson: [buttons, file] } });
+		assert.deepEqual(calls[0].body.attachments, [buttons, file]);
+	}
 	const description = new Max().description;
 	for (const operation of ['send', 'edit', 'answerCallback']) {
 		const values = { resource: 'message', operation, updateMessage: true, additionalFields: { requireFile: true } };

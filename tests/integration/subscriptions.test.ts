@@ -37,6 +37,7 @@ async function main() {
 				if (req.method !== 'GET') {
 					sent = req;
 					if (success) registered = req.method === 'POST';
+					if (success && registered) stored = { url: req.body.url, update_types: req.body.update_types ?? [] };
 					return { success };
 				}
 				if (!registered) return { subscriptions: [] };
