@@ -34,7 +34,7 @@ function fixture(typeVersion: number, manual = '') {
 for (const version of [1, 2]) {
 	for (const secret of ['', 'old_manual']) {
 		test(`restore matching 0.1.5 URL without replacing it v${version} manual=${!!secret}`, async () => {
-			for (const mode of ['activate', 'init', 'leadershipChange']) {
+			for (const mode of ['activate', 'init', 'leadershipChange', 'update']) {
 				const f = fixture(version, secret);
 				const ctx = f.context('trigger', live, mode);
 				assert.equal(await hook.checkExists.call(ctx), true);

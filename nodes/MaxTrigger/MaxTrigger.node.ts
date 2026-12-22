@@ -341,7 +341,8 @@ export class MaxTrigger implements INodeType {
 					if (time !== undefined && staticData.subscriptionTime === undefined) staticData.subscriptionTime = time;
 					// On restore, replacing a working 0.1.5 URL can make n8n remove it on activation failure.
 					const activation = this.getActivationMode?.();
-					if ((activation === 'init' || activation === 'activate' || activation === 'leadershipChange') &&
+					// n8n also uses update when reconciling a missing local webhook route.
+					if (activation && ['init', 'activate', 'leadershipChange', 'update'].includes(activation) &&
 						staticData.manualSecret === undefined && !staticData.generatedSecret &&
 						matchesSubscription(subscription.update_types, triggerEvents(this))) return true;
 					// GET never returns the registered secret.

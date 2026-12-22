@@ -112,7 +112,9 @@ Leave **Webhook Secret** empty to generate a secret when creating a subscription
 
 ### Upgrading an active trigger from 0.1.5
 
-When n8n restores a 0.1.5 trigger with its original saved URL and matching events, MAX Bridge reuses the existing registration. Keep its manual secret unchanged. To start signing events for an older unsigned trigger, follow the re-registration steps below.
+When n8n restores a 0.1.5 trigger with its original saved URL and matching events, MAX Bridge reuses the existing registration. This includes rebuilding a missing local route in update mode (Reconcile).
+
+Version 0.1.5 stored only the URL. MAX does not return the registered secret, so the trigger cannot reliably detect an in-place change to a legacy secret. To change or remove it, unpublish the workflow with the original settings first. Confirm that the old subscription is gone, edit the secret on the same trigger, then publish and verify delivery. To start signing events for an older unsigned trigger, follow the re-registration steps below.
 
 An existing subscription may keep accepting unsigned requests until it is registered again, only at the original URL configured in n8n. Changing the path or public host requires a new registration. Check the public URL in n8n before changing reverse proxy settings. Restarting n8n or toggling the workflow through the CLI while the server is stopped may leave the old registration in place.
 
