@@ -29,7 +29,7 @@ The [MAX API](https://dev.max.ru/docs-api) uses API2. The package supplies the v
 
 **Use Custom Base URL** overrides the selection. Set **Base URL** only to a trusted HTTPS server that may receive your bot token. Custom endpoints never use automatic fallback. Unrelated hosts use the instance's trust store.
 
-The node does not switch domains after a timeout, connection reset, HTTP error, expired certificate or hostname mismatch. HTTP 429 allows three retries on the same host after 1, 2 and 4 seconds, except when creating a scheduled post. The node makes no automatic HTTP 429 retry for `POST /scheduled-messages`. The node reports both `{"success":false}` and `{"success":"false"}` from MAX as errors, even for HTTP 200. For HTTP failures wrapped by n8n, the node keeps the status and retry signals and omits the server response body.
+The node does not switch domains after a timeout, connection reset, HTTP error, expired certificate or hostname mismatch. On HTTP 429, the HTTP helper can retry on the same host after 1, 2 and 4 seconds. It skips these retries for `POST /scheduled-messages` and for Trigger registration and removal. n8n can start another activation attempt independently. The node reports both `{"success":false}` and `{"success":"false"}` from MAX as errors, even for HTTP 200. For HTTP failures wrapped by n8n, the node keeps the status and retry signals and omits the server response body.
 
 ## MAX Bridge
 
@@ -120,7 +120,7 @@ An existing subscription may keep accepting unsigned requests until it is regist
 2. Test the upgrade on a separate bot first. If re-registration is needed, choose a quiet period. In the running n8n editor, unpublish the workflow and publish it again with the same trigger. This removes the old subscription before creating its replacement. Events can be missed during the gap.
 3. Confirm that MAX lists the same URL once. Send a test event from a different account and check the execution. Verify on the test instance that a missing or incorrect secret receives HTTP 401. A listed URL alone cannot prove which secret MAX stored.
 
-During automatic renewal at the same legacy URL, the trigger prepares a secret before contacting MAX. A lost or empty reply leaves the renewal unconfirmed. While the prepared key is present, unsigned events are rejected. The next activation retries with that key. If MAX still sends unsigned events, the workflow can miss them until reconnected. Verify the saved state after an activation failure or restart.
+During automatic renewal at the same legacy URL, the trigger prepares a secret before contacting MAX. A lost or empty reply leaves the renewal unconfirmed. While the prepared key is present, unsigned events are rejected. n8n may discard unsaved state after an error. If MAX still sends unsigned events, the workflow can miss them until reconnected. Verify the saved state and the MAX registration after an activation failure or restart.
 
 If activation fails or times out, inspect subscriptions in MAX before retrying. If the old URL is absent, correct the configuration and publish again. If MAX already lists an automatic or custom URL and the node has no matching saved URL, activation stops to protect the existing registration. Restore the saved state or choose a different unique path after checking ownership. Do not run long polling for the same bot.
 
@@ -165,7 +165,13 @@ MIT. The [license](https://github.com/maxshafransky-a11y/n8n-nodes-maxbridge/blo
 
 ### Reactivating a webhook
 
-When moving a trigger, first activate it on the original URL and check delivery. The node reads the new address and its event filters back before retiring the previous address. Trigger registration and removal stop on HTTP 429. Check the subscriptions and wait before retrying. The default n8n activation service can reuse the failed activation context to protect the old registration during cleanup. A host that reloads URL-only state loses this context. Do not transfer the old address to another workflow during an upgrade or after a failed activation.
+**Keep the original path when upgrading the package.** Test delivery before making a separate path change. When you publish a changed trigger, n8n can remove the previous subscription before checking the new address. A busy path or a timeout can interrupt delivery even while the workflow appears active. If the old registration is still available to the node during activation, the node checks the new address and its event filters before removing the old registration.
+
+1. Before a move, back up the workflow and its static data. Check that the new production URL is free in both n8n and [MAX subscriptions](https://dev.max.ru/docs-api/methods/GET/subscriptions). Schedule a quiet period. Events can be missed during the switch.
+2. After publishing, check the registration and send a test event from another account. Confirm that the intended workflow runs once.
+3. If the move fails, wait for any activation attempts to finish. Inspect both addresses in MAX. Leave any unrelated or uncertain registration untouched. If the old address is free, unpublish the failed revision, restore the original path on the same trigger with its original webhook ID and credentials, then publish again. Leave **Webhook Path** empty if it was empty before. Verify the subscription and delivery again.
+
+The default n8n activation service can reuse the failed activation context to protect the old registration during cleanup. A host that reloads URL-only state loses this context. Do not transfer the old address to another workflow during an upgrade or after a failed activation.
 
 MAX Bridge remembers the creation time reported by MAX for a registration. After a successful registration it reads the subscription back. For a saved 0.1.5 URL it records the first available timestamp without forcing a new registration. A changed timestamp, an ambiguous registration list or a missing previously recorded time blocks automatic replacement and deletion. If a removal times out, the node checks whether the URL is gone before clearing its state.
 
