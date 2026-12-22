@@ -148,6 +148,58 @@ for (const mode of ['absent', 'different', 'unreadable']) {
 	});
 }
 
+for (const version of [1, 2]) {
+	test('a new removal rechecks the saved registration after a read failure or HTTP 429 v' + version, async () => {
+		for (const readFailure of [false, true]) for (const replaced of [false, true]) {
+			const f = fixture(version);
+			await hook.create.call(f.context);
+			const original = f.context.helpers.httpRequestWithAuthentication;
+			const requests: string[] = [];
+			let fail = true;
+			f.context.helpers.httpRequestWithAuthentication = async (id, o) => {
+				requests.push(o.method);
+				if (fail && o.method === (readFailure ? 'GET' : 'DELETE')) {
+					fail = false;
+					throw { response: { status: readFailure ? 503 : 429 } };
+				}
+				return original(id, o);
+			};
+			await assert.rejects(hook.delete.call(f.context));
+			assert.deepEqual(requests, readFailure ? ['GET'] : ['GET', 'DELETE']);
+			requests.length = 0;
+			if (replaced) {
+				f.change(1700000000001);
+				await assert.rejects(hook.delete.call(f.context), /already registered|ownership/i);
+				assert.deepEqual(requests, ['GET']);
+			} else {
+				assert.equal(await hook.delete.call(f.context), true);
+				assert.deepEqual(requests, ['GET', 'DELETE']);
+			}
+		}
+	});
+
+	test('removal never retries ambiguous writes or an untracked rate-limited URL v' + version, async () => {
+		for (const status of [429, 500, 503, 'timeout']) {
+			const legacy = status === 429;
+			const f = fixture(version, legacy);
+			if (!legacy) await hook.create.call(f.context);
+			const original = f.context.helpers.httpRequestWithAuthentication;
+			let attempts = 0;
+			f.context.helpers.httpRequestWithAuthentication = async (id, o) => {
+				if (o.method === 'DELETE') {
+					attempts++;
+					if (status === 'timeout') throw Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' });
+					throw { response: { status } };
+				}
+				return original(id, o);
+			};
+			await assert.rejects(hook.delete.call(f.context));
+			await assert.rejects(hook.delete.call(f.context));
+			assert.equal(attempts, 1);
+		}
+	});
+}
+
 for (const operation of ['create', 'delete'] as const) {
 	test('HTTP 429 does not repeat Trigger ' + operation + ' against a replaced URL', async () => {
 		const f = fixture(2);

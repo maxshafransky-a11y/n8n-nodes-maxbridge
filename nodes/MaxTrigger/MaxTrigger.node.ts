@@ -177,22 +177,33 @@ const uncertainRequest = (error: unknown) =>
 	['ETIMEDOUT', 'ESOCKETTIMEDOUT', 'ECONNRESET', 'ECONNABORTED'].some(code => hasMaxErrorCode(error, code));
 
 async function removeSubscription(
-	ctx: IHookFunctions, credentials: MaxApiCredentialsShape, url: string, expected?: unknown, moving = false,
+	ctx: IHookFunctions, credentials: MaxApiCredentialsShape, url: string, expected: unknown,
+	options: { moving?: boolean; deactivating?: IDataObject } = {},
 ) {
+	// A failed preflight sent no DELETE. A later deactivation must check the registration again.
 	if (expected !== undefined && !await readRegistration(ctx, credentials, url, expected)) return;
+	const state = options.deactivating;
 	let result: IDataObject;
 	try {
 		result = (await maxApiRequest(ctx, credentials, 'DELETE', '/subscriptions', {
 			query: { url }, retryOnRateLimit: false,
 		})) as IDataObject;
 	} catch (error) {
+		const uncertain = uncertainRequest(error);
+		const refused = !uncertain && extractMaxStatusCode(error) === 429 && creationTime(expected) !== undefined;
+		if (state && !refused) state.removalPending = true;
 		// A lost response is not a reason to repeat DELETE. Only absence confirms cleanup.
 		// A move must reconcile both registrations together in create().
-		if (!moving && uncertainRequest(error) && !await readRegistration(ctx, credentials, url, expected)) return;
+		if (!options.moving && uncertain && !await readRegistration(ctx, credentials, url, expected)) {
+			if (state) delete state.removalPending;
+			return;
+		}
 		throw toMaxNodeApiError(getMaxTriggerNode(ctx), error);
 	}
-	if (result?.success !== true)
+	if (result?.success !== true) {
+		if (state) state.removalPending = true;
 		throw new NodeOperationError(getMaxTriggerNode(ctx), 'MAX did not confirm removal of the webhook.');
+	}
 }
 
 async function confirmSubscription(
@@ -441,7 +452,7 @@ export class MaxTrigger implements INodeType {
 				const registeredAt = creationTime(entry.time);
 				if (typeof previous === 'string' && previous && previous !== webhookUrl) {
 					try {
-						await removeSubscription(this, credentials, previous, staticData.subscriptionTime, true);
+						await removeSubscription(this, credentials, previous, staticData.subscriptionTime, { moving: true });
 					} catch (error) {
 						// A timeout can arrive after MAX removed the previous subscription.
 						staticData.removalPending = true;
@@ -489,9 +500,8 @@ export class MaxTrigger implements INodeType {
 					delete staticData.removalPending;
 				} else {
 					try {
-						await removeSubscription(this, credentials, webhookUrl, staticData.subscriptionTime);
+						await removeSubscription(this, credentials, webhookUrl, staticData.subscriptionTime, { deactivating: staticData });
 					} catch (error) {
-						staticData.removalPending = true;
 						throw error instanceof NodeOperationError ? error : toMaxNodeApiError(getMaxTriggerNode(this), error);
 					}
 				}

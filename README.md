@@ -177,6 +177,8 @@ MIT. The [license](https://github.com/maxshafransky-a11y/n8n-nodes-maxbridge/blo
 
 The default n8n activation service can reuse the failed activation context to protect the old registration during cleanup. A host that reloads URL-only state loses this context. Do not transfer the old address to another workflow during an upgrade or after a failed activation.
 
+If the check before removal fails, no delete request is sent. If MAX refuses removal with HTTP 429 and the trigger has a saved registration time, wait before trying to deactivate again. The trigger checks the URL and creation time on the next attempt. It never automatically resends the delete request. A timeout or server error during removal still requires confirmation that the old registration is gone.
+
 MAX Bridge remembers the creation time reported by MAX for a registration. After a successful registration it reads the subscription back. For a saved 0.1.5 URL it records the first available timestamp without forcing a new registration. A changed timestamp, an ambiguous registration list or a missing previously recorded time blocks automatic replacement and deletion. If a removal times out, the node checks whether the URL is gone before clearing its state.
 
 Use one unique webhook URL per workflow. A timestamp cannot identify the owner before the first observation or prevent changes between checking and deleting a URL. Keep the original credentials, path, secret and saved workflow data during upgrades. If the node cannot verify a registration, check the address in MAX before changing it or use a new path.
