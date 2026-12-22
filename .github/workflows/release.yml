@@ -125,9 +125,17 @@ jobs:
           path: release.tgz
           if-no-files-found: error
 
-  stage:
+  compatibility:
     needs: prepare
-    if: needs.prepare.outputs.ready == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      release_sha256: ${{ needs.prepare.outputs.sha256 }}
+
+  stage:
+    needs: [prepare, compatibility]
+    if: needs.prepare.outputs.ready == 'true' && needs.prepare.outputs.sha256 != '' && needs.compatibility.result == 'success'
     runs-on: ubuntu-latest
     environment: npm
     permissions:

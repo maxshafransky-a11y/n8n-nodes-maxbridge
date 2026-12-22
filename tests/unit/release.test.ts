@@ -40,6 +40,20 @@ assert.ok(release.indexOf('pnpm run test:tls') > release.indexOf('pnpm run test\
 assert.ok(release.indexOf('pnpm run scan:local') < release.indexOf('npm stage publish ./release.tgz'));
 
 const stage = release.slice(release.indexOf('\n  stage:'));
+const compatibility = release.slice(release.indexOf('\n  compatibility:'), release.indexOf('\n  stage:'));
+assert.ok(compatibility.includes('needs: prepare'));
+assert.ok(compatibility.includes('uses: ./.github/workflows/ci.yml'));
+assert.ok(compatibility.includes('release_sha256: ${{ needs.prepare.outputs.sha256 }}'));
+assert.doesNotMatch(compatibility, /id-token:|secrets:|environment:/);
+assert.ok(stage.includes('needs: [prepare, compatibility]'));
+assert.ok(stage.includes("needs.prepare.outputs.ready == 'true'"));
+assert.ok(ci.includes("n8n: ['2.48.5', '3.6.6']"));
+assert.ok(ci.includes('workflow_call:'));
+assert.ok(ci.includes('name: release-archive'));
+assert.ok(ci.includes('EXPECTED_SHA256: ${{ inputs.release_sha256 }}'));
+assert.ok(ci.includes('release.tgz | sha256sum -c -'));
+assert.ok(ci.indexOf('release.tgz | sha256sum -c -') < ci.indexOf('docker run --rm --network none'));
+assert.doesNotMatch(ci, /id-token:|npm stage publish/);
 const preflight = release.slice(release.indexOf('name: Validate dispatch and tag before checkout'), release.indexOf('name: Checkout exact commit'));
 assert.match(preflight, /maxshafransky-a11y\/n8n-nodes-maxbridge/);
 assert.match(preflight, /\[0-9a-f\]\{40\}/);
