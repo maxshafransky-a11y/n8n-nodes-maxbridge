@@ -12,6 +12,8 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- Validate the recipient before sending or uploading. Add `deleted: true` on confirmed message deletion while preserving existing output fields.
+- Choose simplified, raw or selected fields for bot, chat and member reads in MAX Bridge Tool. Existing Simplify settings still apply.
 - Use API2 with the included public root certificate by default. Automatic mode tries Legacy only when the TLS issuer is untrusted. Existing credentials and version 1 node identifiers are preserved.
 - Validate link URLs consistently across both keyboard editors and legacy attachments. Leave Notify enabled for channel posts.
 - Require an explicit confirmation before an empty command list can clear the bot menu.

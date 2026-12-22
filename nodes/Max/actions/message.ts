@@ -107,11 +107,11 @@ export const executeMessageResource = async (
 			const operation = context.getNodeParameter('operation', itemIndex) as string;
 			let response: unknown;
 			const extra: IDataObject = {};
-			const requiredId = (field: string) => {
+			const requiredId = (field: string, label = 'A message or callback ID') => {
 				const raw = context.getNodeParameter(field, itemIndex, '');
 				const value = typeof raw === 'string' || Number.isFinite(raw) ? String(raw).trim() : '';
 				if (!value)
-					throw new NodeOperationError(getMaxNode(context), 'A message or callback ID is required.', {
+					throw new NodeOperationError(getMaxNode(context), `${label} is required.`, {
 						itemIndex,
 					});
 				return value;
@@ -128,7 +128,7 @@ export const executeMessageResource = async (
 				case 'send': {
 					const recipientType = context.getNodeParameter('recipientType', itemIndex) as 'chat' | 'user';
 					const recipientParameter = recipientType === 'chat' ? 'chatId' : 'userId';
-					const recipientId = context.getNodeParameter(recipientParameter, itemIndex) as string;
+					const recipientId = requiredId(recipientParameter, recipientType === 'chat' ? 'Chat ID' : 'User ID');
 					const additionalFields = context.getNodeParameter('additionalFields', itemIndex, {}) as IDataObject;
 					const replyId = additionalFields.replyToMessageId as string | undefined;
 					const forwardId = additionalFields.forwardMessageId as string | undefined;
@@ -245,6 +245,10 @@ export const executeMessageResource = async (
 					response = await maxApiRequest(context, credentials, 'DELETE', '/messages', {
 						query: { message_id: messageId },
 					});
+					if (response && typeof response === 'object' && 'success' in response &&
+						(response.success === true || response.success === 'true')) {
+						extra.deleted = true;
+					}
 					break;
 				}
 				case 'edit':

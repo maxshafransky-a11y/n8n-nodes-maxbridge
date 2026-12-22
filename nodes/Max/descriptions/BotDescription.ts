@@ -1,5 +1,6 @@
 import type { INodeProperties } from 'n8n-workflow';
 import { show } from './shared';
+import { botOutput, outputFields } from './output';
 
 export const botOperations: INodeProperties = {
 	displayName: 'Operation',
@@ -25,14 +26,7 @@ export const botOperations: INodeProperties = {
 };
 
 export const botFields: INodeProperties[] = [
-	{
-		displayName: 'Simplify',
-		name: 'simplify',
-		type: 'boolean',
-		default: true,
-		description: 'Whether to return a simplified version of the response instead of the raw data',
-		displayOptions: show('bot', ['getInfo']),
-	},
+	...outputFields('bot', ['getInfo'], botOutput),
 	{
 		displayName: 'Commands',
 		name: 'commands',

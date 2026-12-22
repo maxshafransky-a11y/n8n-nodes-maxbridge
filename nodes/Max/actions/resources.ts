@@ -1,5 +1,6 @@
 import type { IDataObject, IExecuteFunctions, INodeExecutionData, IHttpRequestMethods } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
+import { botOutput, chatOutput, memberOutput } from '../descriptions/output';
 import { getMaxNode } from '../maxNodeContext';
 import { extractMaxErrorMessage, toMaxNodeApiError } from '../errors/maxApiError';
 import { maxApiRequest, type MaxApiCredentialsShape } from '../transport/maxApiRequest';
@@ -46,54 +47,26 @@ export async function executeAdditionalResource(
 					});
 				return rows as IDataObject[];
 			};
+			const fields =
+				resource === 'bot' && operation === 'getInfo' ? botOutput :
+				resource === 'chat' && operation === 'get' ? chatOutput :
+				resource === 'chat' && ['getMembership', 'getMembers', 'getAdmins'].includes(operation)
+					? memberOutput : undefined;
+			const mode = fields && param('simplify', true);
+			let included = fields && mode ? fields.simple : undefined;
+			if (fields && mode === 'selectedFields' && getMaxNode(ctx).type?.endsWith('Tool')) {
+				const selected = param('selectedFields', []);
+				included = [fields.id, ...[...fields.simple, ...fields.extra].filter(
+					key => Array.isArray(selected) && selected.includes(key),
+				)];
+			}
 			const output = (data: unknown) => {
 				let json =
 					data && typeof data === 'object' && !Array.isArray(data)
 						? (data as IDataObject)
 						: { result: data ?? null };
-				const chatFields = [
-					'chat_id',
-					'type',
-					'status',
-					'title',
-					'description',
-					'participants_count',
-					'is_public',
-					'link',
-					'owner_id',
-					'dialog_with_user',
-				];
-				const memberFields = [
-					'user_id',
-					'first_name',
-					'last_name',
-					'username',
-					'is_bot',
-					'is_owner',
-					'is_admin',
-					'join_time',
-					'permissions',
-					'alias',
-				];
-				const botFields = [
-					'user_id',
-					'first_name',
-					'last_name',
-					'username',
-					'is_bot',
-					'description',
-					'commands',
-				];
-				const fields =
-					resource === 'bot' && operation === 'getInfo'
-						? botFields
-						: resource === 'chat' && operation === 'get'
-							? chatFields
-							: resource === 'chat' && ['getMembership', 'getMembers', 'getAdmins'].includes(operation)
-								? memberFields
-								: undefined;
-				if (fields && param('simplify', true))
-					json = Object.fromEntries(Object.entries(json).filter(([key]) => fields.includes(key)));
+				if (included)
+					json = Object.fromEntries(Object.entries(json).filter(([key]) => included.includes(key)));
 				results.push({ json, pairedItem: { item: i } });
 			};
 			if (resource === 'bot') {

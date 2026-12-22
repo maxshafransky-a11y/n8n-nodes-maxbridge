@@ -1,5 +1,6 @@
 import type { INodeProperties } from 'n8n-workflow';
 import { chatIdField, messageIdField, show, userIdField } from './shared';
+import { chatOutput, memberOutput, outputFields } from './output';
 
 export const chatOperations: INodeProperties = {
 	displayName: 'Operation',
@@ -80,14 +81,8 @@ const allChatOperations = [
 export const chatFields: INodeProperties[] = [
 	chatIdField(show('chat', allChatOperations)),
 
-	{
-		displayName: 'Simplify',
-		name: 'simplify',
-		type: 'boolean',
-		default: true,
-		description: 'Whether to return a simplified version of the response instead of the raw data',
-		displayOptions: show('chat', ['get', 'getMembers', 'getAdmins', 'getMembership']),
-	},
+	...outputFields('chat', ['get'], chatOutput),
+	...outputFields('chat', ['getMembers', 'getAdmins', 'getMembership'], memberOutput),
 
 	// Update
 	{

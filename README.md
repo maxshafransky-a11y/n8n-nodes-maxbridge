@@ -46,7 +46,7 @@ For **Message → Get Many** and **Chat → Get Members**, set **Limit** to a po
 
 ### Send a message or file
 
-1. Set **Resource** to **Message**, **Operation** to **Send** and **Recipient Type** to **Chat** or **User**. Set the matching ID and **Text**.
+1. Set **Resource** to **Message**, **Operation** to **Send** and **Recipient Type** to **Chat** or **User**. Set the matching ID and **Text**. A missing or blank **Chat ID** or **User ID** stops that item before upload or delivery. Keep long numeric IDs as strings to preserve precision.
 2. Under **Attachments**, choose **Binary File**, **Image URL**, **Token**, **Sticker** or **Location**. For a binary item set **Input Binary Field** to its property, such as `data`. Set **Send As** or let the node infer the type from MIME. **File Name** overrides the original name. The default **Input Binary Field** is `data`. For a dynamic name, use an expression on an existing Binary File row. An empty expression result stops the action before upload. Check that the field exists on every input item. n8n can discard an expression that replaces the entire Attachments collection. Enable **Additional Fields → Require File** to stop before sending any text if there is no image, video, audio or file attachment. A keyboard, sticker or location alone will fail this check. It is off by default.
 3. For **Inline Keyboard** choose **Buttons** and set each button's row, text and type. Available types are callback, link, message, contact request, location request, copy to clipboard and mini app. **JSON** accepts a list of rows such as `[[{"type":"callback","text":"Confirm","payload":"confirm"}]]`. Use at most 30 rows, with up to seven buttons per row or three when the row contains a link, app, contact or location button.
 4. Choose one of **Reply To Message ID**, **Forward Message ID** or **Link (JSON)**. Use **Forward Message ID** on its own. An empty Link object is ignored. Require File checks the shape of a token, photo map or HTTP(S) URL and cannot verify remote file availability. For older workflows the node passes **Link (JSON)** with text through to MAX. For an edit or a callback update, choose whether to keep, replace or remove the attachments and keyboard together. **Remove All** clears both. Disable **Update Message** to send only a callback notification.
@@ -66,6 +66,8 @@ For long or variable text such as AI replies, enable **Message → Send → Addi
 Turn off **Retry On Fail** for split messages. The node rejects a split send with that option enabled because n8n can repeat delivered parts. With **Continue On Fail**, check each item's error. Before repeating a batch, check which messages reached MAX. A retry of the whole batch can duplicate earlier items.
 
 In a single run the node spaces sends to the same recipient and spaces callback answers by at least 600 ms. Queue concurrent runs and separate tool calls yourself if they share a destination. See [MAX sending limits](https://dev.max.ru/docs-api/methods/POST/messages).
+
+**Message → Delete** adds `deleted: true` when MAX confirms success. Existing `success` and `messageId` fields are preserved. An empty response does not confirm deletion.
 
 Message responses preserve the MAX payload and add fields such as `messageId`, `chatId`, `text` and `senderId` when present. **Get Many** returns one item per message, including forwards with no message body. **Get Members** reports an error when MAX repeats a pagination marker. If a page lacks the expected list, the node discards partial results for that input and reports the error. If the timestamp fails to advance, narrow the date range. Chat moderation requires appropriate bot permissions.
 
@@ -131,6 +133,14 @@ If activation fails or times out, inspect subscriptions in MAX before retrying. 
 ## MAX Bridge Tool
 
 Connect this tool to an **AI Agent**. Set the resource, action and recipient in the tool configuration. Start with a read-only action. Keep sensitive operations such as removing a member or changing the bot menu under explicit human control. The trigger is available as a workflow entry point only.
+
+For **Bot → Get Info** and **Chat → Get**, **Get Members**, **Get Administrators** or **Get Bot Membership**, choose **Output** in the tool.
+
+- **Simplified** returns common fields.
+- **Raw** keeps all fields returned by MAX.
+- **Selected Fields** includes only **Fields to Include** plus the chat or user ID when available. An empty selection returns only the ID. Selecting a nested field includes its contents.
+
+Existing tools retain their saved **Simplify** setting. The regular action node still uses the **Simplify** switch.
 
 ## Troubleshooting
 
