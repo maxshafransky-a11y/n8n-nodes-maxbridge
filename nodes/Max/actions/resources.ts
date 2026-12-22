@@ -16,6 +16,14 @@ export async function executeAdditionalResource(
 			const operation = ctx.getNodeParameter('operation', i) as string;
 			const param = (name: string, fallback?: unknown): unknown =>
 				ctx.getNodeParameter(name, i, fallback as never);
+			const pageLimit = (): number => {
+				if (param('returnAll', false)) return Infinity;
+				const raw = param('limit', 50);
+				const value = typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw) : raw;
+				if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)
+					throw new NodeOperationError(getMaxNode(ctx), 'Limit must be a positive integer.', { itemIndex: i });
+				return value;
+			};
 			const required = (name: string, label: string): string => {
 				const raw = param(name, '');
 				const value = typeof raw === 'string' || Number.isFinite(raw) ? String(raw).trim() : '';
@@ -201,9 +209,7 @@ export async function executeAdditionalResource(
 						break;
 					}
 					case 'getMembers': {
-						const limit = param('returnAll', false)
-							? Infinity
-							: Math.max(1, Math.floor(Number(param('limit', 50))));
+						const limit = pageLimit();
 						const filters = param('filters', {}) as { userIds?: string };
 						const ids = (filters.userIds ?? '')
 							.split(',')
@@ -238,9 +244,7 @@ export async function executeAdditionalResource(
 				}
 			} else if (resource === 'message' && operation === 'getAll') {
 				const chatId = numericId('chatId', 'Chat ID');
-				const limit = param('returnAll', false)
-					? Infinity
-					: Math.max(1, Math.floor(Number(param('limit', 50))));
+				const limit = pageLimit();
 				const filters = param('filters', {}) as { before?: string; after?: string };
 				const date = (value: string | undefined) => {
 					if (!value) return undefined;

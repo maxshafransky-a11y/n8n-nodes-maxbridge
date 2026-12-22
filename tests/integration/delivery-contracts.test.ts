@@ -33,6 +33,25 @@ function fixture(params: any, keep = false) {
 	return { fields, calls, helpers, responses, run: async () => (await node.execute.call(ctx))[0][0].json };
 }
 
+for (const [resource, operation, key] of [['message', 'getAll', 'messages'], ['chat', 'getMembers', 'members']]) {
+	test(operation + ' checks Limit per item before requesting a page', async () => {
+		for (const limit of ['abc', '', ' ', null, false, true, [], [2], {}, 0, -1, 1.5, '1.2', NaN, Infinity, '9007199254740993']) {
+			const f = fixture({ resource, operation, limit });
+			await assert.rejects(f.run(), /Limit must be a positive integer/);
+			assert.deepEqual(f.calls, []);
+			const keep = fixture({ resource, operation, limit }, true);
+			assert.match((await keep.run()).error, /Limit must be a positive integer/);
+			assert.deepEqual(keep.calls, []);
+		}
+		for (const fields of [{}, { limit: 2 }, { limit: ' 2 ' }, { returnAll: true, limit: null }]) {
+			const f = fixture({ resource, operation, ...fields });
+			f.responses.push({ [key]: [{ user_id: 45, timestamp: 1700000000000 }] });
+			assert.equal((await f.run()).user_id, 45);
+			assert.equal(f.calls.length, 1);
+		}
+	});
+}
+
 for (const [resource, field] of [['message', 'messageId'], ['video', 'videoId']]) {
 	test('invalid expression values cannot become literal IDs for ' + resource, async () => {
 		for (const value of [null, undefined, false, {}, ['id'], Infinity, NaN]) {

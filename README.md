@@ -42,6 +42,8 @@ The node does not switch domains after a timeout, connection reset, HTTP error, 
 | Upload | Get Upload URL, Upload Binary, Upload and Return Attachment |
 | Raw API | Call Endpoint |
 
+For **Message → Get Many** and **Chat → Get Members**, set **Limit** to a positive integer when **Return All** is off. An expression can return a number or a string of digits, such as `"25"`. The default is 50. An invalid limit stops that item before the first request.
+
 ### Send a message or file
 
 1. Set **Resource** to **Message**, **Operation** to **Send** and **Recipient Type** to **Chat** or **User**. Set the matching ID and **Text**.
