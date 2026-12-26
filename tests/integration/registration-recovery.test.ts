@@ -92,6 +92,37 @@ for (const version of [1, 2]) {
 		assert.equal(f.remote.size, 0);
 	});
 
+	for (const changedTime of [false, true]) {
+		test('legacy recovery requires ownership after three failed reads v' + version + ' changed=' + changedTime, async () => {
+			const f = fixture(version);
+			f.state.subscriptionUrl = url;
+			f.remote.set(url, { url, time, update_types: ['message_created'] });
+			f.readFailures(3);
+			assert.equal(await hooks.checkExists.call(f.ctx), false);
+			await assert.rejects(hooks.create.call(f.ctx), /GET \/subscriptions.*ownership/i);
+			assert.deepEqual(f.calls.slice(-4), ['POST', 'GET', 'GET', 'GET']);
+			assert.equal(f.state.removalPending, true);
+			assert.equal(f.state.subscriptionUrl, url);
+			assert.equal(f.state.subscriptionTime, time);
+			assert.ok(f.state.generatedSecret);
+			if (!changedTime) f.remote.get(url).time = time;
+
+			if (changedTime) await assert.rejects(hooks.checkExists.call(f.ctx), /ownership/i);
+			else assert.equal(await hooks.checkExists.call(f.ctx), false);
+			await assert.rejects(hooks.create.call(f.ctx), /ownership/i);
+			await assert.rejects(hooks.delete.call(f.ctx), /ownership/i);
+			assert.deepEqual(f.calls.filter(method => method !== 'GET'), ['POST']);
+			assert.equal(f.remote.size, 1);
+
+			// Only the verified owner can resolve the conflict outside this workflow.
+			f.remote.delete(url);
+			assert.equal(await hooks.create.call(f.ctx), true);
+			assert.equal(await hooks.checkExists.call(f.ctx), true);
+			assert.equal(f.state.removalPending, undefined);
+			assert.deepEqual(f.calls.filter(method => method !== 'GET'), ['POST', 'POST']);
+		});
+	}
+
 	for (const start of ['fresh', 'legacy', 'reactivated', 'move']) {
 		test('two failed reads after accepted POST recover without a second write v' + version + ' ' + start, async () => {
 			const f = fixture(version, start === 'move' ? other : url);

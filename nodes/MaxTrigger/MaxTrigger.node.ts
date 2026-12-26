@@ -151,7 +151,7 @@ function savedSubscriptions(ctx: IHookFunctions | IWebhookFunctions): IDataObjec
 const occupiedPath = (ctx: IHookFunctions) =>
 	new NodeOperationError(
 		getMaxTriggerNode(ctx),
-		'This webhook path is already registered with MAX. Choose another path or verify the old registration before removing it.',
+		'Check GET /subscriptions to see whether this webhook path is already registered with MAX. Verify ownership before removing or replacing any registration. A matching URL alone is insufficient.',
 	);
 
 function creationTime(value: unknown): number | undefined {
@@ -187,7 +187,7 @@ async function readAfterRegistration(ctx: IHookFunctions, credentials: MaxApiCre
 			if (!uncertainRequest(error) && extractMaxStatusCode(error) !== 503)
 				throw error instanceof NodeOperationError ? error : toMaxNodeApiError(getMaxTriggerNode(ctx), error);
 			if (attempt >= 2) throw new NodeOperationError(getMaxTriggerNode(ctx),
-				'MAX accepted the webhook but could not confirm its state. Check the subscriptions in MAX before retrying.');
+				'MAX accepted the webhook but three confirmation reads failed. When MAX responds, check GET /subscriptions and verify ownership before retrying. Leave unverified registrations untouched.');
 			await sleep(250 * (attempt + 1));
 		}
 	}
