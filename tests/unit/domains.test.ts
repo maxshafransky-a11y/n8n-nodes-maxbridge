@@ -146,6 +146,18 @@ async function main() {
 	const workflow = new (require('n8n-workflow').Workflow)({
 		nodes: [node], connections: {}, active: false, nodeTypes: { getByNameAndVersion() {} },
 	});
+	for (const path of ['a%', '100%ready', 'a%25', 'x%/a%2Fb/', 'x%%', 'd%75mmy%', '%/d%75mmy']) {
+		const creds = { useCustomBaseUrl: true, baseUrl: 'https://proxy.test/' + path, accessToken: 'dummy' };
+		const actual = workflow.expression.getSimpleParameterValue(node, credential.test.request.baseURL,
+			'internal', { $credentials: creds });
+		if (path.includes('d%75mmy')) {
+			assert.equal(actual, '');
+			assert.throws(() => buildMaxApiRequestOptions(creds, 'GET', '/me'), /credentials only/);
+		} else {
+			assert.equal(actual, buildMaxApiRequestOptions(creds, 'GET', '/me').baseURL);
+			assert.equal(actual, creds.baseUrl.replace(/\/+$/, ''));
+		}
+	}
 	for (const path of ['dummy', 'd%75mmy', 'allowed%2Fsegment']) {
 		const baseUrl = 'https://proxy.test/' + path;
 		const actual = workflow.expression.getSimpleParameterValue(node, credential.test.request.baseURL,
