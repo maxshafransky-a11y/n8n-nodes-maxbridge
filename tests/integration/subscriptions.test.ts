@@ -13,7 +13,7 @@ async function main() {
 	const hook = trigger.webhookMethods.default;
 	let state: Record<string, unknown> = { subscriptionUrl: url };
 	let params: Record<string, unknown> = { updateTypes: ['comment_created'] };
-	let stored = { url, update_types: ['message_created'] };
+	let stored = { url, time: 1700000000000, update_types: ['message_created'] };
 	let sent: any;
 	let success = true;
 	let registered = true;
@@ -37,7 +37,7 @@ async function main() {
 				if (req.method !== 'GET') {
 					sent = req;
 					if (success) registered = req.method === 'POST';
-					if (success && registered) stored = { url: req.body.url, update_types: req.body.update_types ?? [] };
+					if (success && registered) stored = { url: req.body.url, time: 1700000000000, update_types: req.body.update_types ?? [] };
 					return { success };
 				}
 				if (!registered) return { subscriptions: [] };
@@ -50,7 +50,7 @@ async function main() {
 	const secret = sent.body.secret;
 	assert.ok(typeof secret === 'string' && /^[a-zA-Z0-9_-]{16,256}$/.test(secret));
 	state = JSON.parse(JSON.stringify(state));
-	stored = { url, update_types: ['comment_created'] };
+	stored = { url, time: 1700000000000, update_types: ['comment_created'] };
 	assert.equal(await hook.checkExists.call(ctx), true);
 	const denied = await trigger.webhook.call(ctx);
 	assert.ok(!denied.workflowData);
@@ -81,6 +81,8 @@ async function main() {
 	await assert.rejects(hook.delete.call(ctx), /subscription/i);
 	assert.deepEqual(state, { ...JSON.parse(previous), removalPending: true });
 	stored.update_types = ['comment_created'];
+	// An older server may omit time until the first successful registration.
+	delete stored.time;
 	state = { subscriptionUrl: url };
 	params = { updateTypes: ['comment_created'] };
 	headers = {};
