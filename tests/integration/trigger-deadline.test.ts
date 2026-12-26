@@ -65,7 +65,7 @@ test('legacy URL still authenticates when n8n saves before the registration repl
 		getBodyData: () => ({ update_type: 'message_created' }),
 		getResponseObject: () => ({ status: (s: number) => { status = s; }, json: () => {} }),
 		helpers: { httpRequestWithAuthentication: async (_type: string, o: any) => {
-			if (o.method === 'GET') return { subscriptions: [{ url, update_types: [] }] };
+			if (o.method === 'GET') return { subscriptions: [{ url, time: 1700000000000, update_types: [] }] };
 			assert.equal(o.method, 'POST');
 			sent = o.body.secret;
 			snapshot = JSON.parse(JSON.stringify(state));
@@ -128,7 +128,7 @@ for (const failure of ['timeout', 'empty', 'rejected']) {
 		assert.equal((await trigger.webhook.call(ctx)).workflowData, undefined);
 		assert.equal(status, 401);
 		ctx.helpers.httpRequestWithAuthentication = async (_type: string, o: any) => {
-			if (o.method === 'GET') return { subscriptions: [{ url, update_types: [] }] };
+			if (o.method === 'GET') return { subscriptions: [{ url, time: 1700000000000, update_types: [] }] };
 			assert.ok(o.body.secret === intermediate.generatedSecret);
 			return { success: true };
 		};

@@ -20,7 +20,7 @@ function setup(ver:number) {
 		getResponseObject:()=>({status:(code:number)=>assert.equal(code,401),json:()=>{}}),
 		helpers:{httpRequestWithAuthentication:async (_:string,o:any)=>{
 			calls.push(o.method);
-			if(o.method==='GET')return {subscriptions:[...remote].map(([url,update_types])=>({url,update_types}))};
+			if(o.method==='GET')return {subscriptions:[...remote].map(([url,update_types])=>({url,time:1700000000000,update_types}))};
 			if(o.method==='POST'){remote.set(o.body.url,o.body.update_types);key=o.body.secret;}
 			if(o.method==='DELETE'){if(refuse)throw Object.assign(new Error('timeout'),{code:'ETIMEDOUT'});remote.delete(o.qs.url);}
 			return {success:true};

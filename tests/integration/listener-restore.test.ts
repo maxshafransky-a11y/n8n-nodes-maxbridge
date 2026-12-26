@@ -22,7 +22,7 @@ function fixture(typeVersion: number, manual = '') {
 		getResponseObject: () => ({ status: (s: number) => { status = s; }, json() {} }),
 		helpers: { httpRequestWithAuthentication: async (_: string, o: any) => {
 			calls.push(o.method);
-			if (o.method === 'GET') return { subscriptions: [...remote].map(([url, update_types]) => ({ url, update_types })) };
+			if (o.method === 'GET') return { subscriptions: [...remote].map(([url, update_types]) => ({ url, time: 1700000000000, update_types })) };
 			if (o.method === 'DELETE') remote.delete(o.qs.url);
 			if (o.method === 'POST') remote.set(o.body.url, o.body.update_types);
 			return { success: true };
