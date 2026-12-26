@@ -225,6 +225,8 @@ export const maxApiRequest = async (
 			const status = extractMaxStatusCode(error);
 			if (options.returnSubscriptionRefusal && method === 'POST' && path === '/subscriptions' &&
 				(status === 400 || status === 401 || status === 403 ||
+					(status === 429 && !['ETIMEDOUT', 'ESOCKETTIMEDOUT', 'ECONNRESET', 'ECONNABORTED']
+						.some(code => hasMaxErrorCode(error, code))) ||
 					(status === undefined && hasMaxErrorCode(error, 'ENOTFOUND')))) return { success: false };
 			if (unsubscribe && hasMaxErrorCode(error, 'not.found')) {
 				if (status === undefined || status === 404) {
