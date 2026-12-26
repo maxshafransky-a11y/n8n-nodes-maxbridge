@@ -160,8 +160,31 @@ test('mixed retries fail before the first scheduled write', async () => {
 	assert.equal(f.calls.length,0);
 });
 
+for (const host of ['platform-api.max.ru', 'platform-api2.max.ru']) {
+	test('old full scheduled POST URLs keep optional protections on ' + host, async () => {
+		const path = 'https://' + host + '/scheduled-messages';
+		const legacy = guard({}, { rows: [{ path, checkScheduledQueue: false, idempotencyKey: '' }] });
+		await legacy.run();
+		assert.deepEqual(legacy.calls.map(c => c.method), ['POST']);
+		assert.equal(legacy.calls[0].url, '/scheduled-messages');
+		assert.equal(legacy.calls[0].headers, undefined);
+		const row = { path: path + '/?chat_id=-42', query: '{}' };
+		const free = guard({ messages: [] }, { rows: [row] });
+		await free.run();
+		assert.deepEqual(free.calls.map(c => c.method), ['GET', 'POST']);
+		assert.equal(free.calls[0].qs.chat_id, '-42');
+		assert.equal(free.calls[1].headers['Idempotency-Key'], uuid);
+		const busy = guard({ messages: [{ scheduled_at: at }] }, { rows: [row] });
+		await assert.rejects(busy.run(), /already scheduled/);
+		assert.deepEqual(busy.calls.map(c => c.method), ['GET']);
+		const mixed = guard({}, { retry: true, rows: [{ path: '/messages' }, { path }] });
+		await assert.rejects(mixed.run(), /Retry On Fail/);
+		assert.equal(mixed.calls.length, 0);
+	});
+}
+
 test('scheduled path aliases cannot silently lose a guard or key', async () => {
-	for (const path of ['./scheduled-messages','/x/../scheduled-messages','/scheduled-messages#','https://platform-api.max.ru/scheduled-messages','\\scheduled-messages']) {
+	for (const path of ['./scheduled-messages','/x/../scheduled-messages','/scheduled-messages#','https://platform-api.max.ru.untrusted.invalid/scheduled-messages','https://platform-api.max.ru/x/../scheduled-messages','\\scheduled-messages']) {
 		const f = guard({messages:[{scheduled_at:at}]},{rows:[{path}]});
 		await assert.rejects(f.run());
 		assert.equal(f.calls.length,0);
@@ -184,8 +207,8 @@ test('stored queue flag cannot block an unrelated Raw POST batch', async () => {
 	assert.deepEqual(f.calls.map((call: any) => call.method), ['POST', 'POST']);
 });
 
-for (const path of ['./scheduled-messages', 'https://platform-api.max.ru/scheduled-messages',
-	'https://platform-api2.max.ru/scheduled-messages', '/x/../scheduled-messages', '/%73cheduled-messages',
+for (const path of ['./scheduled-messages', 'https://platform-api.max.ru/./scheduled-messages',
+	'https://platform-api2.max.ru/%73cheduled-messages', '/x/../scheduled-messages', '/%73cheduled-messages',
 	'/scheduled-messages%2F', '/scheduled-messages//']) {
 	test('mixed retry batches reject scheduled alias before earlier writes: ' + path, async () => {
 		for (const first of ['/scheduled-messages', '/messages']) for (const flag of [true, false]) {

@@ -7,6 +7,7 @@ import type {
 } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 
+import { scheduledPath } from '../descriptions/RawApiDescription';
 import { extractMaxErrorMessage, toMaxNodeApiError } from '../errors/maxApiError';
 import { getMaxNode } from '../maxNodeContext';
 import type { MaxApiCredentialsShape } from '../transport/maxApiRequest';
@@ -34,8 +35,6 @@ const createContinueOnFailItem = (itemIndex: number, error: unknown): INodeExecu
 	},
 });
 
-const isSupportedSchedulePath = (path: string) => /^\/?scheduled-messages\/?(?:\?|$)/.test(path.trim());
-
 const schedulePathError = 'Use /scheduled-messages with an optional query to preserve scheduling settings.';
 
 const scheduledTime = (value: unknown): number => {
@@ -60,7 +59,7 @@ export const executeRawApiResource = async (
 			let message: string;
 			try {
 				if (!isScheduledPost('POST', normalizeMaxApiPath(path))) continue;
-				if (!isSupportedSchedulePath(path)) message = schedulePathError;
+				if (!scheduledPath.test(path)) message = schedulePathError;
 				else if (context.getNodeParameter('checkScheduledQueue', i, false))
 					message = 'Disable Retry On Fail before using Check Scheduled Queue.';
 				else continue;
@@ -94,7 +93,7 @@ export const executeRawApiResource = async (
 
 			const normalizedPath = normalizeMaxApiPath(path);
 			const scheduledPost = isScheduledPost(method, normalizedPath);
-			if (scheduledPost && !isSupportedSchedulePath(path)) {
+			if (scheduledPost && !scheduledPath.test(path)) {
 				throw new NodeOperationError(getMaxNode(context),
 					schedulePathError, { itemIndex });
 			}
