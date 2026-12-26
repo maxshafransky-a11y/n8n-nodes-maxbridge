@@ -167,11 +167,78 @@ for (const version of [1, 2]) {
 			assert.deepEqual(f.calls.filter(method => method !== 'GET'), ['POST']);
 			assert.equal(f.remote.size, 1);
 
-			// Only the verified owner can resolve the conflict outside this workflow.
+			// The owner resolves the conflict and explicitly deactivates before retrying.
 			f.remote.delete(url);
+			await assert.rejects(hooks.create.call(f.ctx), /ownership/i);
+			assert.equal(await hooks.delete.call(f.ctx), true);
 			assert.equal(await hooks.create.call(f.ctx), true);
 			assert.equal(await hooks.checkExists.call(f.ctx), true);
 			assert.equal(f.state.removalPending, undefined);
+			assert.deepEqual(f.calls.filter(method => method !== 'GET'), ['POST', 'POST']);
+		});
+	}
+
+	test('a snapshot during confirmation cannot retire or rewrite the original URL v' + version, async () => {
+		const f = fixture(version, other);
+		Object.assign(f.state, { subscriptionUrl: url, subscriptionTime: time });
+		f.remote.set(url, { url, time, update_types: ['message_created'] });
+		let snapshot: any;
+		const request = f.ctx.helpers.httpRequestWithAuthentication;
+		f.ctx.helpers.httpRequestWithAuthentication = async (name, req) => {
+			if (!snapshot && req.method === 'GET' && f.remote.has(other)) snapshot = JSON.stringify(f.state);
+			return request(name, req);
+		};
+		f.readFailures(1, 403);
+		await assert.rejects(hooks.create.call(f.ctx));
+		assert.ok(snapshot);
+		const state = JSON.parse(snapshot);
+		const ctx = { ...f.ctx, getWorkflowStaticData: () => state, getNodeWebhookUrl: () => url };
+		await assert.rejects(hooks.delete.call(ctx), /ownership/i);
+		f.setList([]);
+		await assert.rejects(hooks.create.call(ctx), /ownership/i);
+		assert.deepEqual(f.calls.filter(method => method !== 'GET'), ['POST']);
+		assert.deepEqual(state, JSON.parse(snapshot));
+	});
+
+	for (const start of ['legacy', 'known', 'move']) {
+		test('accepted change cannot replay on a stale empty list v' + version + ' ' + start, async () => {
+			const target = start === 'move' ? other : url;
+			const f = fixture(version, target);
+			f.state.subscriptionUrl = url;
+			if (start !== 'legacy') Object.assign(f.state, {
+				subscriptionTime: time, manualSecret: false, generatedSecret: 'fixture-saved',
+			});
+			f.remote.set(url, { url, time, update_types: ['message_created'] });
+			f.readFailures(3);
+			assert.equal(await hooks.checkExists.call(f.ctx), false);
+			await assert.rejects(hooks.create.call(f.ctx), /ownership/i);
+			assert.equal(f.state.subscriptionTime, time);
+			const saved = JSON.stringify(f.state);
+			f.setList([]);
+			for (const activation of ['init', 'update', 'activate', 'leadershipChange']) {
+				for (const retryUrl of new Set([url, target])) {
+					const restored = JSON.parse(saved);
+					const ctx = {
+						...f.ctx, getWorkflowStaticData: () => restored, getActivationMode: () => activation,
+						getNodeWebhookUrl: () => retryUrl,
+					};
+					await hooks.delete.call({ ...ctx, getMode: () => 'internal' });
+					assert.equal(await hooks.checkExists.call(ctx), false);
+					await assert.rejects(hooks.create.call(ctx), /ownership/i);
+					assert.deepEqual(restored, JSON.parse(saved));
+				}
+			}
+			assert.deepEqual(f.calls.filter(method => method !== 'GET'), ['POST']);
+
+			// Explicit deactivation must check the accepted target as well as the saved URL.
+			f.setList(undefined);
+			if (target !== url) f.remote.delete(url);
+			await assert.rejects(hooks.delete.call(f.ctx), /ownership/i);
+			assert.equal(JSON.stringify(f.state), saved);
+			f.remote.delete(target);
+			assert.equal(await hooks.delete.call(f.ctx), true);
+			assert.equal(await hooks.create.call(f.ctx), true);
+			assert.equal(await hooks.checkExists.call(f.ctx), true);
 			assert.deepEqual(f.calls.filter(method => method !== 'GET'), ['POST', 'POST']);
 		});
 	}
