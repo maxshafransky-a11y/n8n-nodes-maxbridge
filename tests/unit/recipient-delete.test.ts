@@ -63,3 +63,17 @@ test('Delete adds a confirmation only for explicit success and preserves legacy 
 		assert.equal(result.json.deleted, undefined);
 	}
 });
+
+test('Edit and Delete preserve returned IDs, using the request ID only as a fallback', async () => {
+	for (const operation of ['edit', 'delete']) {
+		const row = { operation, messageId: 'input', text: 'edited' };
+		for (const [response, expected] of [
+			[{ success: true, messageId: 'output' }, 'output'],
+			[{ message: { body: { mid: 'server-mid' } } }, 'server-mid'],
+			[{ success: true }, 'input'],
+		]) {
+			const [out] = await execute([row], [], response);
+			assert.equal(out.json.messageId, expected);
+		}
+	}
+});

@@ -317,8 +317,10 @@ export const executeMessageResource = async (
 					throw new Error(`Unsupported message operation: ${operation}`);
 			}
 
+			const normalized = normalizeMaxMessageOperationResponse(response);
+			if (normalized.messageId != null) delete extra.messageId;
 			results.push({
-				json: { ...normalizeMaxMessageOperationResponse(response), ...extra },
+				json: { ...normalized, ...extra },
 				pairedItem: {
 					item: itemIndex,
 				},
