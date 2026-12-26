@@ -12,13 +12,14 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
-- Validate the recipient before sending or uploading. Add `deleted: true` on confirmed message deletion while preserving existing output fields.
+- Validate the recipient before sending or uploading. Add `deleted: true` on confirmed message deletion. Keep the message ID returned by MAX when editing or deleting a message.
 - Choose simplified, raw or selected fields for bot, chat and member reads in MAX Bridge Tool. Existing Simplify settings still apply.
 - Use API2 with the included public root certificate by default. Automatic mode tries Legacy only when the TLS issuer is untrusted. Existing credentials and version 1 node identifiers are preserved.
 - Validate link URLs consistently across both keyboard editors and legacy attachments. Leave Notify enabled for channel posts.
 - Require an explicit confirmation before an empty command list can clear the bot menu.
 - Keep existing single sends and optional file captions. With splitting enabled, omit whitespace-only captions and preserve whole characters across parts.
-- Keep the saved subscription address when removal is uncertain. A confirmed missing subscription counts as removed.
+- Keep the saved subscription address when removal is uncertain. A confirmed missing subscription counts as removed. Incomplete lists cannot prove removal.
+- Retry temporary read failures after a confirmed webhook registration without repeating the write. Accept boolean and string confirmations from MAX proxies.
 
 ### Upgrade notes
 
