@@ -141,10 +141,14 @@ export async function messageAttachments(
 		if (!fileTypes.includes(String(entry.type)) || !payload || typeof payload !== 'object' || Array.isArray(payload) || hasInvalidPhotos(entry)) return false;
 		const filePayload = payload as IDataObject;
 		return 'photos' in filePayload || (typeof filePayload.token === 'string' && !!filePayload.token.trim()) ||
-			(typeof filePayload.url === 'string' && /^https?:\/\//i.test(filePayload.url) && URL.canParse(filePayload.url));
+			(entry.type === 'image' && typeof filePayload.url === 'string' &&
+				/^https?:\/\//i.test(filePayload.url) && URL.canParse(filePayload.url));
 	};
 	if (requireFile) {
 		if (existing.some(hasInvalidPhotos)) fail('Require File is enabled, but a file attachment has invalid photos.');
+		if (existing.some(entry => fileTypes.includes(String(entry.type)) && entry.type !== 'image' &&
+			!isFile(entry) && typeof (entry.payload as IDataObject | undefined)?.url === 'string'))
+			fail('Require File accepts URLs only for images. Upload other files and use the returned token.');
 		const validExisting = existing.some(isFile);
 		const validPrepared = prepared.some((entry) =>
 			fileTypes.includes(String('value' in entry ? entry.value.type : entry.type)),
