@@ -65,10 +65,10 @@ async function run() {
 				}
 				if (uncertain && o.method === 'GET' && readAfterTimeout) {
 					readAfterTimeout = false;
-					return { subscriptions: uncertain.map((url) => ({ url, update_types: ['message_created'] })) };
+					return { subscriptions: uncertain.map((url) => ({ url, time: 1700000000000, update_types: ['message_created'] })) };
 				}
 				if (o.method === 'GET') return { subscriptions: occupied ? [{ url: resolve(path, test) }] :
-					[...registered].map(url => ({ url, update_types: ['message_created'] })) };
+					[...registered].map(url => ({ url, time: 1700000000000, update_types: ['message_created'] })) };
 				if (!reject && o.method === 'POST') registered.add(o.body.url);
 				if (!reject && o.method === 'DELETE') registered.delete(o.qs.url);
 				return { success: !reject };
@@ -109,13 +109,14 @@ async function run() {
 	assert.ok(state.generatedSecret === secret);
 	reject = false;
 	await hook.create.call(ctx);
-	assert.equal(calls.at(-3).body.url, resolve(path));
+	assert.equal(calls.at(-4).body.url, resolve(path));
+	assert.equal(calls.at(-3).method, 'GET');
 	assert.equal(calls.at(-2).method, 'GET');
 	assert.equal(calls.at(-1).qs.url, old);
 	assert.equal(state.subscriptionUrl, resolve(path));
 	const rotated = state.generatedSecret;
 	assert.ok(rotated && rotated !== secret);
-	assert.ok(calls.at(-3).body.secret === rotated);
+	assert.ok(calls.at(-4).body.secret === rotated);
 	assert.ok((await trigger.webhook.call(previousKeyRequest)).noWebhookResponse);
 	test = true;
 	await hook.create.call(ctx);

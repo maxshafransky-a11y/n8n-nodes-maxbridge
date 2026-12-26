@@ -103,7 +103,7 @@ test('version 2 registers, checks and filters using nested fields in both modes'
 				helpers: { httpRequestWithAuthentication: async (_: string, request: any) => {
 					requests.push(request);
 					if (request.method === 'GET') return { subscriptions: remote ? [remote] : [] };
-					if (request.method === 'POST') remote = { url: request.body.url, update_types: request.body.update_types };
+					if (request.method === 'POST') remote = { url: request.body.url, time: 1700000000000, update_types: request.body.update_types };
 					return { success: true };
 				} },
 			};

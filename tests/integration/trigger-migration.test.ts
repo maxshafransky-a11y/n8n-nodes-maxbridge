@@ -28,7 +28,7 @@ function fixture() {
 			httpRequestWithAuthentication: async (_type: string, o: any) => {
 				requests.push(o);
 				if (o.method === 'GET') return { subscriptions: remote ? [remote] : [] };
-				if (o.method === 'POST') remote = { url: o.body.url, update_types: o.body.update_types };
+				if (o.method === 'POST') remote = { url: o.body.url, time: 1700000000000, update_types: o.body.update_types };
 				return { success: true };
 			},
 		},
