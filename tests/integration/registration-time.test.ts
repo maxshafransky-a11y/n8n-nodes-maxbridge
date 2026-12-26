@@ -304,7 +304,8 @@ test('a transient read failure after confirmed POST retries only the read', asyn
 				await assert.rejects(hook.create.call(f.context));
 				assert.equal(f.context.getWorkflowStaticData().subscriptionUrl, undefined);
 			}
-			assert.deepEqual(methods, fault === 'forbidden' ? ['GET', 'POST', 'GET'] : ['GET', 'POST', 'GET', 'GET']);
+			const expectedReads = fault === 'forbidden' ? 1 : fault === 'persistent' ? 3 : 2;
+			assert.deepEqual(methods, ['GET', 'POST', ...Array(expectedReads).fill('GET')]);
 		}
 	}
 });
