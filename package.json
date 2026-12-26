@@ -30,8 +30,8 @@
         "lint": "eslint credentials nodes scripts --ext .ts,.mjs",
         "lint:fix": "eslint credentials nodes scripts --ext .ts,.mjs --fix",
         "typecheck": "tsc --noEmit",
-        "test:unit": "node tests/unit/transport.test.cjs && node tests/unit/message-helpers.test.cjs && node tests/unit/message-retry.test.cjs && node tests/unit/action-execution.test.cjs && node --test tests/unit/*.test.ts",
-        "test:integration": "node tests/integration/maxTrigger.test.cjs && node --test tests/integration/*.test.ts",
+        "test:unit": "node tests/unit/transport.test.cjs && node tests/unit/message-helpers.test.cjs && node tests/unit/message-retry.test.cjs && node tests/unit/action-execution.test.cjs && node --require ./tests/setup-expressions.ts --test tests/unit/*.test.ts",
+        "test:integration": "node tests/integration/maxTrigger.test.cjs && node --require ./tests/setup-expressions.ts --test tests/integration/*.test.ts",
         "test": "pnpm run build && pnpm run test:unit && pnpm run test:integration && node --test tests/release/*.test.ts",
         "test:tls": "node tests/release/max-tls.ts",
         "scan": "node scripts/verify-package-metadata.mjs",
@@ -55,11 +55,12 @@
         ]
     },
     "devDependencies": {
-        "@n8n/node-cli": "1.6.5",
+        "@n8n/node-cli": "1.7.3",
         "@n8n/scan-community-package": "1.7.2",
+        "@n8n/tournament": "2.6.0",
         "@types/node": "^22.13.10",
         "eslint": "9.29.0",
-        "n8n-workflow": "3.6.2",
+        "n8n-workflow": "3.7.2",
         "prettier": "3.6.2",
         "typescript": "5.9.2"
     },
