@@ -134,6 +134,11 @@ for (const failure of ['timeout', 'empty', 'rejected']) {
 		};
 		const hook = trigger.webhookMethods.default;
 		assert.equal(await hook.checkExists.call(ctx), false);
+		if (failure === 'timeout') {
+			await assert.rejects(hook.create.call(ctx), /ownership/i);
+			assert.equal(state.unconfirmedUrl, url);
+			return;
+		}
 		await hook.create.call(ctx);
 		assert.equal(await hook.checkExists.call(ctx), true);
 	});

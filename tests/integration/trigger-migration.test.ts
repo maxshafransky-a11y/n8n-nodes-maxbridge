@@ -88,6 +88,44 @@ test('invalid secret sends the HTTP response itself exactly once', async () => {
 	assert.equal(await f.deliver('wrong-key'), false);
 });
 
+for (const version of [1, 2]) for (const start of ['new', 'legacy', 'known', 'move']) {
+	test('lost registration reply cannot replay on empty reads v' + version + ' ' + start, async () => {
+		const f = fixture();
+		const target = start === 'move' ? url + '-new' : url;
+		if (start === 'new') delete f.state.subscriptionUrl;
+		if (start === 'known' || start === 'move') Object.assign(f.state, {
+			subscriptionTime: 1700000000000, manualSecret: false, generatedSecret: 'fixture',
+		});
+		f.setRemote(undefined);
+		const request = f.ctx.helpers.httpRequestWithAuthentication;
+		let lost = false;
+		const ctx = { ...f.ctx, getNode: () => ({ name: 'MAX', typeVersion: version }),
+			getNodeWebhookUrl: () => target,
+			helpers: { httpRequestWithAuthentication: async (name, req) => {
+				const response = await request(name, req);
+				if (req.method === 'POST' && !lost) {
+					lost = true;
+					f.setRemote(undefined); // Subsequent list reads are stale.
+					throw { cause: { code: 'ETIMEDOUT' } };
+				}
+				return response;
+			} },
+		};
+		await assert.rejects(hook.create.call(ctx));
+		const state = JSON.parse(JSON.stringify(f.state));
+		assert.equal(state.unconfirmedUrl, target);
+		assert.equal(state.subscriptionUrl, start === 'new' ? undefined : url);
+		const restored = { ...ctx, getWorkflowStaticData: () => state };
+		await hook.delete.call({ ...restored, getMode: () => 'internal' });
+		for (const path of new Set([target, url])) {
+			const retry = { ...restored, getNodeWebhookUrl: () => path };
+			assert.equal(await hook.checkExists.call(retry), false);
+			await assert.rejects(hook.create.call(retry), /ownership/i);
+		}
+		assert.deepEqual(f.requests.filter(r => r.method !== 'GET').map(r => r.method), ['POST']);
+	});
+}
+
 test('a lost response never authorizes overwriting a matching or competing registration', async () => {
 	for (const mismatch of [false, true]) {
 		for (const reason of [{ code: 'ETIMEDOUT' }, { cause: { code: 'ETIMEDOUT' } }, { errorResponse: { code: 'ECONNRESET' } }]) {
@@ -105,7 +143,7 @@ test('a lost response never authorizes overwriting a matching or competing regis
 				return response;
 			};
 			await assert.rejects(hook.create.call(f.ctx), /verify.*registration/i);
-			assert.deepEqual(f.state, {});
+			assert.deepEqual(f.state, { unconfirmedUrl: url });
 			assert.deepEqual(f.requests.map((r: any) => r.method), ['GET', 'POST', 'GET']);
 			await assert.rejects(hook.checkExists.call(f.ctx), /registered/i);
 		}

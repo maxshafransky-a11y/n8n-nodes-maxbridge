@@ -229,6 +229,7 @@ async function confirmSubscription(
 	body: IDataObject,
 	newPath: boolean,
 	updateTypes: string[],
+	state: IDataObject,
 ) {
 	const url = body.url as string;
 	if (newPath && await readRegistration(ctx, credentials, url)) throw occupiedPath(ctx);
@@ -239,7 +240,10 @@ async function confirmSubscription(
 			body, returnSubscriptionRefusal: true, retryOnRateLimit: false,
 		})) as IDataObject;
 	} catch (error) {
-		if (!newPath || !uncertainRequest(error)) throw toMaxNodeApiError(getMaxTriggerNode(ctx), error);
+		if (!uncertainRequest(error)) throw toMaxNodeApiError(getMaxTriggerNode(ctx), error);
+		// A timeout can follow a successful POST. Preserve the address before any further reads.
+		state.unconfirmedUrl = url;
+		if (!newPath) throw toMaxNodeApiError(getMaxTriggerNode(ctx), error);
 		// A read-back cannot confirm ownership or the secret. Never overwrite an ambiguous registration.
 		const found = await readRegistration(ctx, credentials, url);
 		if (!found) throw toMaxNodeApiError(getMaxTriggerNode(ctx), error);
@@ -399,7 +403,7 @@ export class MaxTrigger implements INodeType {
 				const pending = staticData.unconfirmedUrl;
 				if (typeof pending === 'string') {
 					if (pending === webhookUrl) throw new NodeOperationError(getMaxTriggerNode(this),
-						'MAX accepted the registration. Verify ownership of both addresses in GET /subscriptions. Resolve the conflict, then deactivate the trigger or choose a different free Webhook Path.');
+						'The registration is unresolved. Verify ownership of the relevant addresses in GET /subscriptions. Resolve the conflict, then deactivate the trigger or choose a different free Webhook Path.');
 					if (await readRegistration(this, credentials, pending)) throw occupiedPath(this);
 				}
 				const saved = (previous ?? staticData.generatedSecretUrl) === webhookUrl
@@ -445,7 +449,7 @@ export class MaxTrigger implements INodeType {
 				if (stageLegacySecret) staticData.generatedSecret = webhookSecret;
 				const confirmed = await confirmSubscription(
 					this, credentials, buildMaxSubscriptionBody(webhookUrl, webhookSecret, updateTypes),
-					previous !== webhookUrl, updateTypes,
+					previous !== webhookUrl, updateTypes, staticData,
 				);
 				if (confirmed !== true && confirmed !== 'true') {
 					// Only an explicit refusal rules out a registration with the prepared secret.
