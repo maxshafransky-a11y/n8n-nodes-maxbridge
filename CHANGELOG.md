@@ -19,6 +19,8 @@ All notable changes to this project will be documented in this file.
 - Require an explicit confirmation before an empty command list can clear the bot menu.
 - Keep existing single sends and optional file captions. With splitting enabled, omit whitespace-only captions and preserve whole characters across parts.
 - Keep the saved subscription address when removal is uncertain. A confirmed missing subscription counts as removed. Incomplete lists cannot prove removal.
+- Stop a webhook move if MAX does not confirm the creation time. Allow a new attempt after a verified rollback when the prior removal did not run or was rate-limited.
+- Reject imprecise numeric IDs before sending. Exact string IDs remain supported. With Require File enabled, only images can use a URL alone.
 - Retry temporary read failures after a confirmed webhook registration without repeating the write. Accept boolean and string confirmations from MAX proxies.
 
 ### Upgrade notes
