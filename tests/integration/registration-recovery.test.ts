@@ -125,3 +125,89 @@ for (const version of [1, 2]) {
 		assert.equal(f.remote.size, 2);
 	});
 }
+
+for (const version of [1, 2]) {
+	for (const initial of ['new', 'known', 'move']) {
+		test('a missing read-back time cannot authorize removal v' + version + ' ' + initial, async () => {
+			for (const invalid of [undefined, null, 0, -1, 1.25, 'unknown']) {
+				const f = fixture(version, initial === 'move' ? other : url);
+				if (initial !== 'new') {
+					Object.assign(f.state, { subscriptionUrl: url, subscriptionTime: time });
+					f.remote.set(url, { url, time, update_types: ['message_created'] });
+				}
+				const original = f.ctx.helpers.httpRequestWithAuthentication;
+				f.ctx.helpers.httpRequestWithAuthentication = async (id, req) => {
+					const result = await original(id, req);
+					if (req.method === 'POST') f.remote.get(req.body.url).time = invalid;
+					return result;
+				};
+				await assert.rejects(hooks.create.call(f.ctx), /time|confirm|check|verify/i);
+				assert.equal(f.state.subscriptionTime, initial === 'new' ? undefined : time);
+				assert.equal(f.state.subscriptionUrl, initial === 'new' ? undefined : url);
+				f.remote.set(url, { url, time: time + 10, update_types: ['bot_started'] });
+				if (initial === 'new') await hooks.delete.call(f.ctx);
+				else await assert.rejects(hooks.delete.call(f.ctx));
+				assert.equal(f.calls.includes('DELETE'), false);
+				assert.equal(f.calls.filter(m => m === 'POST').length, 1);
+				assert.equal(f.remote.get(url).time, time + 10);
+			}
+		});
+	}
+}
+
+for (const version of [1, 2]) for (const status of [429, 503]) {
+	test('a later move can retry after a confirmed rollback v' + version + ' status=' + status, async () => {
+		const f = fixture(version, other);
+		Object.assign(f.state, { subscriptionUrl: url, subscriptionTime: time, manualSecret: false, generatedSecret: 'fixture' });
+		f.remote.set(url, { url, time, update_types: ['message_created', 'bot_started'] });
+		const original = f.ctx.helpers.httpRequestWithAuthentication;
+		let reads = 0;
+		let fail = true;
+		f.ctx.helpers.httpRequestWithAuthentication = async (id, req) => {
+			if (req.method === 'GET' && f.remote.has(other)) reads++;
+			if (fail && ((status === 503 && reads === 2 && req.method === 'GET') ||
+				(status === 429 && req.method === 'DELETE' && req.qs.url === url))) {
+				fail = false;
+				f.calls.push(req.method);
+				throw { response: { status } };
+			}
+			return original(id, req);
+		};
+		await assert.rejects(hooks.create.call(f.ctx));
+		assert.deepEqual([...f.remote.keys()], [url]);
+		assert.equal(f.state.subscriptionUrl, url);
+		assert.equal(f.state.subscriptionTime, time);
+		assert.equal(await hooks.create.call(f.ctx), true);
+		assert.deepEqual([...f.remote.keys()], [other]);
+	});
+}
+
+for (const version of [1, 2]) {
+	test('a failed move stays guarded when the old removal or rollback is uncertain v' + version, async () => {
+		for (const reason of ['timeout', 'serverError', 'replacement', 'rollbackFailed']) {
+			const f = fixture(version, other);
+			Object.assign(f.state, { subscriptionUrl: url, subscriptionTime: time, manualSecret: false, generatedSecret: 'fixture' });
+			f.remote.set(url, { url, time, update_types: ['message_created', 'bot_started'] });
+			const original = f.ctx.helpers.httpRequestWithAuthentication;
+			f.ctx.helpers.httpRequestWithAuthentication = async (id, req) => {
+				if (req.method !== 'DELETE') return original(id, req);
+				if (req.qs.url === url) {
+					if (reason === 'timeout') throw { code: 'ETIMEDOUT' };
+					if (reason === 'replacement') f.remote.get(url).time++;
+					throw { response: { status: reason === 'serverError' ? 503 : 429 } };
+				}
+				if (reason === 'rollbackFailed') throw { response: { status: 503 } };
+				return original(id, req);
+			};
+			await assert.rejects(hooks.create.call(f.ctx));
+			assert.equal(f.state.removalPending, true);
+			assert.equal(f.state.subscriptionTime, time);
+			f.ctx.helpers.httpRequestWithAuthentication = original;
+			f.calls.length = 0;
+			await assert.rejects(hooks.create.call(f.ctx));
+			await assert.rejects(hooks.delete.call(f.ctx));
+			assert.ok(f.calls.every(method => method === 'GET'));
+			assert.equal(f.remote.has(url), true);
+		}
+	});
+}

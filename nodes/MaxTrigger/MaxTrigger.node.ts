@@ -449,16 +449,19 @@ export class MaxTrigger implements INodeType {
 					if (previous) staticData.removalPending = true;
 					throw error instanceof NodeOperationError ? error : toMaxNodeApiError(getMaxTriggerNode(this), error);
 				}
-				if (!entry || !matchesSubscription(entry.update_types, updateTypes)) {
+				const registeredAt = creationTime(entry?.time);
+				if (!entry || registeredAt === undefined || !matchesSubscription(entry.update_types, updateTypes)) {
 					// Never retire the old address or adopt a conflicting registration after POST.
 					if (previous) staticData.removalPending = true;
 					throw new NodeOperationError(getMaxTriggerNode(this),
-						'MAX did not confirm the webhook address and events. Check the registration before retrying.');
+						'MAX did not confirm the webhook address, creation time and events. Check the registration before retrying.');
 				}
-				const registeredAt = creationTime(entry.time);
 				if (typeof previous === 'string' && previous && previous !== webhookUrl) {
+					const removal: IDataObject = {};
 					try {
-						await removeSubscription(this, credentials, previous, staticData.subscriptionTime, { moving: true });
+						await removeSubscription(this, credentials, previous, staticData.subscriptionTime, {
+							moving: true, deactivating: removal,
+						});
 					} catch (error) {
 						// A timeout can arrive after MAX removed the previous subscription.
 						staticData.removalPending = true;
@@ -466,8 +469,12 @@ export class MaxTrigger implements INodeType {
 						const retained = checkedSubscription(this, current, webhookUrl, registeredAt);
 						if (!retained || !matchesSubscription(retained.update_types, updateTypes))
 							throw toMaxNodeApiError(getMaxTriggerNode(this), error);
-						if (findMaxSubscriptionByUrl(current, previous)) {
+						const original = checkedSubscription(this, current, previous);
+						if (original) {
 							await removeSubscription(this, credentials, webhookUrl, registeredAt);
+							// Retry only on a later activation, after rollback and a verifiable refusal or failed preflight.
+							if (!removal.removalPending && creationTime(original.time) !== undefined &&
+								original.time === staticData.subscriptionTime) delete staticData.removalPending;
 							throw toMaxNodeApiError(getMaxTriggerNode(this), error);
 						}
 					}
@@ -483,8 +490,7 @@ export class MaxTrigger implements INodeType {
 					staticData.generatedSecret = webhookSecret;
 				}
 				staticData[TRIGGER_STATIC_SUBSCRIPTION_URL] = webhookUrl;
-				if (registeredAt === undefined) delete staticData.subscriptionTime;
-				else staticData.subscriptionTime = registeredAt;
+				staticData.subscriptionTime = registeredAt;
 				return true;
 			}),
 			async delete(this: IHookFunctions): Promise<boolean> {
