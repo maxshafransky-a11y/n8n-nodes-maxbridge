@@ -137,7 +137,7 @@ function savedSubscriptions(ctx: IHookFunctions | IWebhookFunctions): IDataObjec
 	const key = 'maxBridge:' + createHash('sha256').update(identity).digest('hex');
 	if (!global[key]) {
 		const saved: IDataObject = {};
-		for (const field of ['subscriptionUrl', 'subscriptionTime', 'generatedSecret', 'generatedSecretUrl', 'manualSecret', 'secretHash', 'testSubscription', 'removalPending', 'unconfirmedUrl']) {
+		for (const field of ['subscriptionUrl', 'subscriptionTime', 'generatedSecret', 'generatedSecretUrl', 'manualSecret', 'secretHash', 'testSubscription', 'removalPending', 'unconfirmedUrl', 'recheckOnActivation']) {
 			if (data[field] !== undefined) {
 				saved[field] = data[field];
 				delete data[field];
@@ -173,6 +173,14 @@ function checkedSubscription(ctx: IHookFunctions, response: IDataObject, url: st
 async function readRegistration(ctx: IHookFunctions, credentials: MaxApiCredentialsShape, url: string, expected?: unknown) {
 	const list = await maxApiRequest(ctx, credentials, 'GET', '/subscriptions');
 	return checkedSubscription(ctx, list as IDataObject, url, expected);
+}
+
+async function registrationPathsFree(
+	ctx: IHookFunctions, credentials: MaxApiCredentialsShape, previous: unknown, pending: string,
+): Promise<boolean> {
+	const list = await maxApiRequest(ctx, credentials, 'GET', '/subscriptions') as IDataObject;
+	if (checkedSubscription(ctx, list, pending)) return false;
+	return typeof previous !== 'string' || previous === pending || !checkedSubscription(ctx, list, previous);
 }
 
 const uncertainRequest = (error: unknown) =>
@@ -265,7 +273,10 @@ function guardActivation(action: (this: IHookFunctions) => Promise<boolean>) {
 			if (state && result) failedActivation.delete(state);
 			return result;
 		} catch (error) {
-			if (state) failedActivation.add(state);
+			if (state) {
+				if (state.recheckOnActivation) delete state.recheckOnActivation;
+				failedActivation.add(state);
+			}
 			throw error instanceof NodeOperationError ? error : toMaxNodeApiError(getMaxTriggerNode(this), error);
 		}
 	};
@@ -359,6 +370,7 @@ export class MaxTrigger implements INodeType {
 					sameUrl ? staticData.subscriptionTime : undefined);
 
 				if (subscription) {
+					if (staticData.recheckOnActivation) delete staticData.recheckOnActivation;
 					if (staticData.removalPending || (sameUrl && staticData.unconfirmedUrl)) return false;
 					const manual = normalizeMaxWebhookSecret(triggerField(this, 'webhookSecret'));
 					if (!sameUrl) throw occupiedPath(this);
@@ -398,8 +410,17 @@ export class MaxTrigger implements INodeType {
 				const updateTypes = triggerEvents(this);
 				const manual = normalizeMaxWebhookSecret(triggerField(this, 'webhookSecret'));
 				const staticData = subscriptionState(this);
+				// A single empty list during deactivation may be stale. Check both paths on a separate activation.
+				if (staticData.recheckOnActivation && typeof staticData.unconfirmedUrl === 'string') {
+					delete staticData.recheckOnActivation;
+					if (!await registrationPathsFree(this, credentials, staticData.subscriptionUrl, staticData.unconfirmedUrl))
+						throw occupiedPath(this);
+					delete staticData.unconfirmedUrl;
+					delete staticData.removalPending;
+					if (staticData.subscriptionUrl) clearStoredSubscription(staticData);
+				}
 				let previous = staticData[TRIGGER_STATIC_SUBSCRIPTION_URL];
-				// An accepted registration without a verified read-back is not proof of ownership.
+				// An unverified registration is not proof of ownership.
 				const pending = staticData.unconfirmedUrl;
 				if (typeof pending === 'string') {
 					if (pending === webhookUrl) throw new NodeOperationError(getMaxTriggerNode(this),
@@ -517,16 +538,16 @@ export class MaxTrigger implements INodeType {
 				const staticData = subscriptionState(this);
 				const webhookUrl = staticData[TRIGGER_STATIC_SUBSCRIPTION_URL];
 				const pending = staticData.unconfirmedUrl;
-				if (typeof pending === 'string' && this.getMode?.() === 'internal') return true;
-				if (typeof webhookUrl !== 'string' || !webhookUrl) {
-					// Failed activation cleanup is automatic. Only explicit deactivation may clear the guard.
-					if (typeof pending === 'string') {
-						const credentials = (await this.getCredentials('maxApi')) as MaxApiCredentialsShape;
-						// There is no owned listener to delete. Retain the guard while the URL is listed.
-						if (!await readRegistration(this, credentials, pending)) delete staticData.unconfirmedUrl;
-					}
+				if (typeof pending === 'string') {
+					if (this.getMode?.() === 'internal') return true;
+					if (staticData.recheckOnActivation) delete staticData.recheckOnActivation;
+					const credentials = (await this.getCredentials('maxApi')) as MaxApiCredentialsShape;
+					if (await registrationPathsFree(this, credentials, webhookUrl, pending))
+						staticData.recheckOnActivation = true;
+					else if (webhookUrl) throw occupiedPath(this);
 					return true;
 				}
+				if (typeof webhookUrl !== 'string' || !webhookUrl) return true;
 				if (this.getMode?.() === 'internal') {
 					// Let n8n 2 remove the failed local route without touching MAX or the saved state.
 					if (failedActivation.has(staticData)) return true;
@@ -535,12 +556,8 @@ export class MaxTrigger implements INodeType {
 						listenerUrl(this) !== webhookUrl) throw occupiedPath(this);
 				}
 				const credentials = (await this.getCredentials('maxApi')) as MaxApiCredentialsShape;
-				if (staticData.removalPending || typeof pending === 'string') {
-					const list = (await maxApiRequest(this, credentials, 'GET', '/subscriptions')) as IDataObject;
-					if (checkedSubscription(this, list, webhookUrl) ||
-						(typeof pending === 'string' && pending !== webhookUrl && checkedSubscription(this, list, pending)))
-						throw occupiedPath(this);
-					delete staticData.unconfirmedUrl;
+				if (staticData.removalPending) {
+					if (await readRegistration(this, credentials, webhookUrl)) throw occupiedPath(this);
 					delete staticData.removalPending;
 				} else {
 					try {

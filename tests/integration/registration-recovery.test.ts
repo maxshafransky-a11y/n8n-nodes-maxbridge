@@ -45,6 +45,46 @@ function fixture(version: number, next = url) {
 	};
 }
 
+for (const version of [1, 2]) for (const mode of ['new', 'same', 'move']) {
+	test('explicit deactivation rechecks both addresses on the next activation v' + version + ' ' + mode, async () => {
+		const target = mode === 'move' ? other : url;
+		for (const observed of ['target', 'original', 'unavailable', 'free']) {
+			const f = fixture(version, target);
+			f.state.unconfirmedUrl = target;
+			if (mode !== 'new') Object.assign(f.state, {
+				subscriptionUrl: url, subscriptionTime: time, removalPending: true,
+			});
+			await hooks.delete.call({ ...f.ctx, getMode: () => 'internal' });
+			assert.deepEqual(f.calls, []);
+			assert.equal(await hooks.delete.call(f.ctx), true);
+			assert.equal(f.state.unconfirmedUrl, target);
+			assert.deepEqual(f.calls, ['GET']);
+			const restored = JSON.parse(JSON.stringify(f.state));
+			const ctx = { ...f.ctx, getWorkflowStaticData: () => restored };
+			if (observed === 'target' || observed === 'original') {
+				const path = observed === 'target' ? target : url;
+				f.remote.set(path, { url: path, time: time + 9, update_types: ['message_created'] });
+			}
+			if (observed === 'unavailable') f.setList([{}]);
+			if (observed === 'free') {
+				assert.equal(await hooks.create.call(ctx), true);
+				assert.equal(restored.unconfirmedUrl, undefined);
+				assert.equal(restored.subscriptionUrl, target);
+				assert.equal(await hooks.checkExists.call(ctx), true);
+				assert.deepEqual(f.calls.filter(m => m !== 'GET'), ['POST']);
+			} else {
+				await assert.rejects(hooks.create.call(ctx), /ownership/i);
+				assert.equal(restored.unconfirmedUrl, target);
+				assert.equal(restored.subscriptionUrl, mode === 'new' ? undefined : url);
+				f.remote.clear();
+				f.setList([]);
+				await assert.rejects(hooks.create.call(ctx), /ownership/i);
+				assert.ok(f.calls.every(m => m === 'GET'));
+			}
+		}
+	});
+}
+
 for (const version of [1, 2]) {
 	test('incomplete subscription lists never prove absence v' + version, async () => {
 		for (const malformed of [null, {}, { url: '' }, { url: '  ' }, { url: 12 }, { url: 'invalid' }]) {
