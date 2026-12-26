@@ -137,7 +137,7 @@ function savedSubscriptions(ctx: IHookFunctions | IWebhookFunctions): IDataObjec
 	const key = 'maxBridge:' + createHash('sha256').update(identity).digest('hex');
 	if (!global[key]) {
 		const saved: IDataObject = {};
-		for (const field of ['subscriptionUrl', 'subscriptionTime', 'generatedSecret', 'generatedSecretUrl', 'manualSecret', 'secretHash', 'testSubscription', 'removalPending']) {
+		for (const field of ['subscriptionUrl', 'subscriptionTime', 'generatedSecret', 'generatedSecretUrl', 'manualSecret', 'secretHash', 'testSubscription', 'removalPending', 'unconfirmedUrl']) {
 			if (data[field] !== undefined) {
 				saved[field] = data[field];
 				delete data[field];
@@ -395,6 +395,13 @@ export class MaxTrigger implements INodeType {
 				const manual = normalizeMaxWebhookSecret(triggerField(this, 'webhookSecret'));
 				const staticData = subscriptionState(this);
 				let previous = staticData[TRIGGER_STATIC_SUBSCRIPTION_URL];
+				// An accepted first registration without a verified read-back is not proof of ownership.
+				const pending = staticData.unconfirmedUrl;
+				if (typeof pending === 'string') {
+					if (pending === webhookUrl) throw new NodeOperationError(getMaxTriggerNode(this),
+						'MAX accepted the first registration. Verify ownership in GET /subscriptions. Resolve the old registration, then deactivate the trigger or choose a different free Webhook Path.');
+					if (await readRegistration(this, credentials, pending)) throw occupiedPath(this);
+				}
 				const saved = (previous ?? staticData.generatedSecretUrl) === webhookUrl
 					? staticData.generatedSecret : undefined;
 				const webhookSecret = manual ?? (typeof saved === 'string' && saved ? saved : randomString(48));
@@ -444,6 +451,7 @@ export class MaxTrigger implements INodeType {
 						: 'MAX did not confirm the webhook subscription.');
 				}
 				// POST confirms the write but does not return the registration timestamp.
+				if (!previous) staticData.unconfirmedUrl = webhookUrl;
 				let entry;
 				try {
 					entry = await readAfterRegistration(this, credentials, webhookUrl);
@@ -482,6 +490,7 @@ export class MaxTrigger implements INodeType {
 					}
 				}
 				delete staticData.removalPending;
+				delete staticData.unconfirmedUrl;
 				delete staticData.generatedSecretUrl;
 				staticData.manualSecret = !!manual;
 				if (manual) {
@@ -498,7 +507,16 @@ export class MaxTrigger implements INodeType {
 			async delete(this: IHookFunctions): Promise<boolean> {
 				const staticData = subscriptionState(this);
 				const webhookUrl = staticData[TRIGGER_STATIC_SUBSCRIPTION_URL];
-				if (typeof webhookUrl !== 'string' || !webhookUrl) return true;
+				if (typeof webhookUrl !== 'string' || !webhookUrl) {
+					const pending = staticData.unconfirmedUrl;
+					// Failed activation cleanup is automatic. Only explicit deactivation may clear the guard.
+					if (typeof pending === 'string' && this.getMode?.() !== 'internal') {
+						const credentials = (await this.getCredentials('maxApi')) as MaxApiCredentialsShape;
+						// There is no owned listener to delete. Retain the guard while the URL is listed.
+						if (!await readRegistration(this, credentials, pending)) delete staticData.unconfirmedUrl;
+					}
+					return true;
+				}
 				if (this.getMode?.() === 'internal') {
 					// Let n8n 2 remove the failed local route without touching MAX or the saved state.
 					if (failedActivation.has(staticData)) return true;

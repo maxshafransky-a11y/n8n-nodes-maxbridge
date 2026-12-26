@@ -33,7 +33,7 @@ function fixture(version: number, next = url) {
 			}
 			if (req.method === 'POST') {
 				posted = true;
-				remote.set(next, { url: next, time: time + 1, update_types: events });
+				remote.set(req.body.url, { url: req.body.url, time: time + 1, update_types: events });
 			} else if (req.method === 'DELETE') remote.delete(req.qs.url);
 			return { success: reply };
 		} },
@@ -90,6 +90,59 @@ for (const version of [1, 2]) {
 		await hooks.delete.call(f.ctx);
 		assert.equal(f.state.subscriptionUrl, undefined);
 		assert.equal(f.remote.size, 0);
+	});
+
+	for (const manual of [false, true]) {
+		test('first activation never replays a confirmed POST after lost reads v' + version + ' manual=' + manual, async () => {
+			const f = fixture(version);
+			const read = f.ctx.getNodeParameter;
+			if (manual) f.ctx.getNodeParameter = (key, fallback) => {
+				if (key === 'webhookSecret') return 'fixture-secret';
+				if (key === 'additionalFields') return { webhookSecret: 'fixture-secret' };
+				return read(key, fallback);
+			};
+			f.readFailures(3);
+			await assert.rejects(hooks.create.call(f.ctx), /ownership/i);
+			assert.equal(f.state.subscriptionUrl, undefined);
+			assert.equal(f.state.generatedSecret, undefined);
+			assert.deepEqual(f.calls, ['GET', 'POST', 'GET', 'GET', 'GET']);
+			const state = JSON.parse(JSON.stringify(f.state));
+			const resumed = { ...f.ctx, getWorkflowStaticData: () => state };
+			await assert.rejects(hooks.checkExists.call(resumed), /registered|ownership/i);
+			await assert.rejects(hooks.create.call(resumed), /ownership/i);
+
+			// A stale empty list and automatic cleanup must not clear the protection.
+			f.setList([]);
+			await hooks.delete.call({ ...resumed, getMode: () => 'internal' });
+			assert.equal(await hooks.checkExists.call(resumed), false);
+			await assert.rejects(hooks.create.call(resumed), /Webhook Path/i);
+			assert.deepEqual(f.calls.filter(method => method !== 'GET'), ['POST']);
+			f.setList(undefined);
+			assert.equal(await hooks.delete.call(resumed), true);
+			await assert.rejects(hooks.create.call(resumed), /Webhook Path/i);
+			assert.equal(f.remote.size, 1);
+
+			// Explicit deactivation can release the guard once the owner resolved the conflict.
+			f.remote.clear();
+			assert.equal(await hooks.delete.call(resumed), true);
+			assert.equal(await hooks.create.call(resumed), true);
+			assert.equal(await hooks.checkExists.call(resumed), true);
+			assert.deepEqual(f.calls.filter(method => method !== 'GET'), ['POST', 'POST']);
+		});
+	}
+
+	test('an owner can recover a first registration by selecting a different free path v' + version, async () => {
+		const f = fixture(version);
+		f.readFailures(3);
+		await assert.rejects(hooks.create.call(f.ctx), /ownership/i);
+		const moved = { ...f.ctx, getNodeWebhookUrl: () => other };
+		await assert.rejects(hooks.create.call(moved), /ownership/i);
+		assert.equal(f.remote.size, 1);
+		f.remote.clear();
+		assert.equal(await hooks.create.call(moved), true);
+		assert.equal(await hooks.checkExists.call(moved), true);
+		assert.equal(f.state.subscriptionUrl, other);
+		assert.deepEqual(f.calls.filter(method => method !== 'GET'), ['POST', 'POST']);
 	});
 
 	for (const changedTime of [false, true]) {
