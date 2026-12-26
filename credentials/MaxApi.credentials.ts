@@ -9,6 +9,13 @@ import type {
 import { DEFAULT_MAX_BASE_URL, LEGACY_MAX_BASE_URL } from '../nodes/Max/transport/maxApiRequest';
 import { MAX_API_ROOT_CA } from '../nodes/Max/transport/maxRoot';
 
+// n8n evaluates this expression without Buffer. Compare bytes without requiring valid UTF-8
+// and leave the original path untouched, including literal percent signs.
+const excludesEncodedToken = `((bytes) =>
+	!bytes(encodeURIComponent($credentials.baseUrl).replace(/%25/g, '%'))
+		.includes(bytes(encodeURIComponent($credentials.accessToken)))
+)(s => s.replace(/%([0-9a-f]{2})/gi, (pair, hex) => String.fromCharCode(parseInt(hex, 16))))`;
+
 export class MaxApi implements ICredentialType {
 	name = 'maxApi';
 
@@ -94,7 +101,7 @@ export class MaxApi implements ICredentialType {
 	// n8n resolves this request in RoutingNode. A custom server must never inherit MAX's CA.
 	test: ICredentialTestRequest & { request: { agentOptions: string; disableFollowRedirect: boolean } } = {
 		request: {
-			baseURL: String.raw`={{ $credentials.useCustomBaseUrl ? (/^https:\/\/[^@\s\\/?#]+(?:\/[^?#\s\\]*)?$/i.test($credentials.baseUrl) && (!$credentials.accessToken || (!$credentials.baseUrl.includes($credentials.accessToken) && !decodeURIComponent($credentials.baseUrl.replace(/%(?![0-9a-f]{2})/gi, '%25')).includes($credentials.accessToken))) ? $credentials.baseUrl.replace(/\/+$/, '') : '') : ($credentials.apiDomain === 'legacy' ? "${LEGACY_MAX_BASE_URL}" : "${DEFAULT_MAX_BASE_URL}") }}`,
+			baseURL: String.raw`={{ $credentials.useCustomBaseUrl ? (/^https:\/\/[^@\s\\/?#]+(?:\/[^?#\s\\]*)?$/i.test($credentials.baseUrl) && (!$credentials.accessToken || (!$credentials.baseUrl.includes($credentials.accessToken) && ${excludesEncodedToken})) ? $credentials.baseUrl.replace(/\/+$/, '') : '') : ($credentials.apiDomain === 'legacy' ? "${LEGACY_MAX_BASE_URL}" : "${DEFAULT_MAX_BASE_URL}") }}`,
 			url: '/me',
 			method: 'GET',
 			disableFollowRedirect: true,

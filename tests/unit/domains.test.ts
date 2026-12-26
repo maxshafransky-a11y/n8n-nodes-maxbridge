@@ -146,6 +146,36 @@ async function main() {
 	const workflow = new (require('n8n-workflow').Workflow)({
 		nodes: [node], connections: {}, active: false, nodeTypes: { getByNameAndVersion() {} },
 	});
+	const { buildMaxUploadBinaryRequestOptions } = require('../../dist/nodes/Max/uploads/maxUpload');
+	const form = new FormData();
+	const checkProxy = (path: string, accessToken: string, blocked: boolean) => {
+		const creds = { useCustomBaseUrl: true, baseUrl: 'https://proxy.test/' + path, accessToken };
+		const actual = workflow.expression.getSimpleParameterValue(node, credential.test.request.baseURL,
+			'internal', { $credentials: creds });
+		const upload = () => buildMaxUploadBinaryRequestOptions(creds, creds.baseUrl, form);
+		const request = () => buildMaxApiRequestOptions(creds, 'GET', '/me');
+		if (blocked) {
+			assert.equal(actual, '');
+			assert.throws(request, /credentials only/);
+			assert.throws(upload, /without a bot token/);
+		} else {
+			assert.equal(actual, creds.baseUrl, path);
+			assert.equal(request().baseURL, creds.baseUrl);
+			assert.equal(upload().url, creds.baseUrl);
+			assert.equal(upload().headers?.Authorization, undefined);
+		}
+	};
+	for (const path of ['100%advert', 'x%ff', 'a%', '%E0%A4%A', 'a%25/%41+%42', '%20%26%2B']) {
+		checkProxy(path, 'dummy', false);
+	}
+	for (const path of ['%ad/d%75mmy', '%FFd%75mmy', 'd%75mmy%a0']) checkProxy(path, 'dummy', true);
+	checkProxy('%D0%BA%D0%BB%D1%8E%D1%87%AD', 'ключ', true);
+	checkProxy('token%25secret%FF', 'token%secret', true);
+	for (let i = 0; i < 256; i++) {
+		const octet = '%' + i.toString(16).padStart(2, '0');
+		checkProxy('a' + octet + 'x', 'dummy', false);
+		checkProxy('a' + octet + 'd%75mmy', 'dummy', true);
+	}
 	for (const path of ['a%', '100%ready', 'a%25', 'x%/a%2Fb/', 'x%%', 'd%75mmy%', '%/d%75mmy']) {
 		const creds = { useCustomBaseUrl: true, baseUrl: 'https://proxy.test/' + path, accessToken: 'dummy' };
 		const actual = workflow.expression.getSimpleParameterValue(node, credential.test.request.baseURL,
