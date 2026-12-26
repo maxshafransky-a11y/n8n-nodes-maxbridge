@@ -18,11 +18,11 @@ const createContext = (parameters, helpers) => ({
 
 const run = async () => {
 	const maxNode = new Max();
+	assert.equal(maxNode.description.displayName, 'MAX Bridge');
 	assert.deepEqual(
 		maxNode.description.usableAsTool,
 		{
 			replacements: {
-				displayName: 'Max Tool',
 				description: 'Use the MAX Bot API from an AI Agent tool connection',
                 subtitle: '={{ "AI tool" }}',
 			},
@@ -156,7 +156,7 @@ const run = async () => {
 	assert.equal(uploadAuthRequests[0].credentialType, 'maxApi', 'upload execution should use MAX credentials for the upload-link request');
 	assert.deepEqual(uploadAuthRequests[0].requestOptions.qs, { type: 'video' }, 'upload execution should request the correct upload type');
 	assert.equal(uploadBinaryRequests[0].url, 'https://upload.max.example/upload', 'upload execution should send the binary payload to the MAX upload URL');
-	assert.equal(uploadBinaryRequests[0].headers.Authorization, 'token-1', 'upload execution should authorize binary uploads with the MAX token');
+	assert.equal(uploadBinaryRequests[0].headers?.Authorization, undefined, 'multipart upload must not expose the bot token');
 	await assert.rejects(
 		() =>
 			executeMessageResource(
