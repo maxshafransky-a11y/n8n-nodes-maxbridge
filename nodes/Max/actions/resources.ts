@@ -27,6 +27,9 @@ export async function executeAdditionalResource(
 			};
 			const required = (name: string, label: string): string => {
 				const raw = param(name, '');
+				if (Number.isFinite(raw) && !Number.isSafeInteger(raw))
+					throw new NodeOperationError(getMaxNode(ctx),
+						`${label} must be a whole number. Use a string for exact large IDs.`, { itemIndex: i });
 				const value = typeof raw === 'string' || Number.isFinite(raw) ? String(raw).trim() : '';
 				if (!value) throw new NodeOperationError(getMaxNode(ctx), `${label} is required`, { itemIndex: i });
 				return value;

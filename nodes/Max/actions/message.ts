@@ -109,6 +109,9 @@ export const executeMessageResource = async (
 			const extra: IDataObject = {};
 			const requiredId = (field: string, label = 'A message or callback ID') => {
 				const raw = context.getNodeParameter(field, itemIndex, '');
+				if (Number.isFinite(raw) && !Number.isSafeInteger(raw))
+					throw new NodeOperationError(getMaxNode(context),
+						'Use a whole number or provide the exact ID as a string to avoid rounding.', { itemIndex });
 				const value = typeof raw === 'string' || Number.isFinite(raw) ? String(raw).trim() : '';
 				if (!value)
 					throw new NodeOperationError(getMaxNode(context), `${label} is required.`, {
