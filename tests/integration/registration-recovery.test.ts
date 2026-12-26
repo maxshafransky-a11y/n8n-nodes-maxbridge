@@ -211,3 +211,36 @@ for (const version of [1, 2]) {
 		}
 	});
 }
+
+for (const version of [1, 2]) {
+	test('a move never deletes an address that was absent before registration v' + version, async () => {
+		for (const savedTime of [undefined, time]) {
+			const f = fixture(version, other);
+			f.state.subscriptionUrl = url;
+			if (savedTime) f.state.subscriptionTime = savedTime;
+			const original = f.ctx.helpers.httpRequestWithAuthentication;
+			f.ctx.helpers.httpRequestWithAuthentication = async (id, req) => {
+				const result = await original(id, req);
+				if (req.method === 'POST') f.remote.set(url, { url, time: time + 2, update_types: ['bot_started'] });
+				return result;
+			};
+			await hooks.create.call(f.ctx);
+			assert.equal(f.state.subscriptionUrl, other);
+			assert.equal(f.state.subscriptionTime, time + 1);
+			assert.equal(f.calls.includes('DELETE'), false);
+			assert.equal(f.remote.get(url).time, time + 2);
+			await hooks.delete.call(f.ctx);
+			assert.deepEqual([...f.remote.keys()], [url]);
+		}
+	});
+	test('a URL-only move cannot retire an unverified existing address v' + version, async () => {
+		for (const unknownTime of [undefined, null, 0, time]) {
+			const f = fixture(version, other);
+			f.state.subscriptionUrl = url;
+			f.remote.set(url, { url, time: unknownTime, update_types: ['message_created'] });
+			await assert.rejects(hooks.create.call(f.ctx));
+			assert.deepEqual(f.calls, ['GET']);
+			assert.equal(f.state.subscriptionUrl, url);
+		}
+	});
+}

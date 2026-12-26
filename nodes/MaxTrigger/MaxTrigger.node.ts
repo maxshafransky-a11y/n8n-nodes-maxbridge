@@ -421,10 +421,12 @@ export class MaxTrigger implements INodeType {
 					delete staticData.removalPending;
 					previous = undefined;
 				}
+				// A vacant path can be reused by another workflow while the new URL is registered.
+				let retirePrevious = false;
 				if (typeof previous === 'string' && (staticData.subscriptionTime !== undefined || previous !== webhookUrl)) {
 					const old = await readRegistration(this, credentials, previous, staticData.subscriptionTime);
-					if (old && staticData.subscriptionTime === undefined && creationTime(old.time) !== undefined)
-						throw occupiedPath(this);
+					if (old && creationTime(staticData.subscriptionTime) === undefined) throw occupiedPath(this);
+					retirePrevious = !!old && previous !== webhookUrl;
 				}
 				const stageLegacySecret = !manual && previous === webhookUrl &&
 					staticData.manualSecret === undefined && !saved;
@@ -456,7 +458,7 @@ export class MaxTrigger implements INodeType {
 					throw new NodeOperationError(getMaxTriggerNode(this),
 						'MAX did not confirm the webhook address, creation time and events. Check the registration before retrying.');
 				}
-				if (typeof previous === 'string' && previous && previous !== webhookUrl) {
+				if (retirePrevious && typeof previous === 'string') {
 					const removal: IDataObject = {};
 					try {
 						await removeSubscription(this, credentials, previous, staticData.subscriptionTime, {
