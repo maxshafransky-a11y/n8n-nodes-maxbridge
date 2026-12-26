@@ -112,6 +112,12 @@ export const getMaxBaseUrl = (credentials: MaxApiCredentialsShape): string => {
 	return credentials.apiDomain === 'legacy' ? LEGACY_MAX_BASE_URL : DEFAULT_MAX_BASE_URL;
 };
 
+// Decode only for token checks. Invalid UTF-8 in one segment must not hide a token in another.
+export const decodeMaxUrlForTokenCheck = (value: string): string =>
+	value.replace(/(?:%[0-9a-f]{2})+/gi, (encoded) =>
+		Buffer.from(encoded.replace(/%/g, ''), 'hex').toString('utf8'),
+	);
+
 export const buildMaxApiRequestOptions = (
 	credentials: MaxApiCredentialsShape,
 	method: IHttpRequestMethods,
@@ -124,9 +130,7 @@ export const buildMaxApiRequestOptions = (
 	const token = credentials.accessToken;
 	const requestUrl = new URL(url, DEFAULT_MAX_BASE_URL);
 	const pathname = new URL(baseURL).pathname.replace(/\/$/, '') + requestUrl.pathname;
-	const decodedPathname = pathname.replace(/(?:%[0-9a-f]{2})+/gi, (encoded) =>
-		Buffer.from(encoded.replace(/%/g, ''), 'hex').toString('utf8'),
-	);
+	const decodedPathname = decodeMaxUrlForTokenCheck(pathname);
 	if (
 		token &&
 		(pathname.includes(token) ||

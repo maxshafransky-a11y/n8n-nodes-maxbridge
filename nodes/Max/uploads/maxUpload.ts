@@ -1,5 +1,6 @@
 import { extractMaxStatusCode, hasMaxErrorCode, toMaxNodeApiError } from '../errors/maxApiError';
 import { getMaxNode } from '../maxNodeContext';
+import { decodeMaxUrlForTokenCheck } from '../transport/maxApiRequest';
 import type { IDataObject, IHttpRequestOptions, INode } from 'n8n-workflow';
 
 export type MaxUploadType = 'image' | 'video' | 'audio' | 'file';
@@ -127,7 +128,7 @@ export const buildMaxUploadBinaryRequestOptions = (
 		[...url.searchParams.keys()].some((key) => /^(access_token|authorization)$/i.test(key)) ||
 		(credentials.accessToken &&
 			(uploadUrl.includes(credentials.accessToken) ||
-				decodeURIComponent(url.href).includes(credentials.accessToken) ||
+				decodeMaxUrlForTokenCheck(url.href).includes(credentials.accessToken) ||
 				[...url.searchParams].some(([key, value]) =>
 					key.includes(credentials.accessToken!) || value.includes(credentials.accessToken!),
 				)))
