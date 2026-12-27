@@ -1,5 +1,8 @@
 import type { INodeProperties } from 'n8n-workflow';
 
+// Use the same spelling rules at execution time so n8n cannot silently drop a saved guard or key.
+export const scheduledPath = /^\s*(?:https:\/\/platform-api2?\.max\.ru(?::443)?\/|\/?)scheduled-messages\/?(?:\?|\s*$)/;
+
 export const rawApiDescription: INodeProperties[] = [
 	{
 		displayName: 'Operation',
@@ -43,7 +46,7 @@ export const rawApiDescription: INodeProperties[] = [
 				resource: ['rawApi'],
 			},
 		},
-		description: 'MAX API path relative to the configured base URL',
+		description: 'Relative MAX API path or full official MAX HTTPS URL. Requests use the configured base URL.',
 	},
 	{
 		displayName: 'Query',
@@ -69,6 +72,35 @@ export const rawApiDescription: INodeProperties[] = [
 			},
 		},
 		description: 'JSON request body',
+	},
+	{
+		displayName: 'Idempotency Key',
+		name: 'idempotencyKey',
+		type: 'string',
+		default: '',
+		displayOptions: {
+			show: {
+				resource: ['rawApi'],
+				httpMethod: ['POST'],
+				path: [{ _cnd: { regex: scheduledPath.source } }],
+			},
+		},
+		description: 'Optional UUID v4 for one scheduled post. Check the queue before retrying, even with the same key. A retry can create a duplicate.',
+	},
+	{
+		displayName: 'Check Scheduled Queue',
+		name: 'checkScheduledQueue',
+		type: 'boolean',
+		default: false,
+		displayOptions: {
+			show: {
+				resource: ['rawApi'],
+				httpMethod: ['POST'],
+				path: [{ _cnd: { regex: scheduledPath.source } }],
+			},
+		},
+		description:
+			'Whether to stop if the chat already has a post at this time or its queue cannot be checked. Requires admin access, one chat_id in Query or the path and Retry On Fail off. Run one writer per chat.',
 	},
 	{
 		displayName: 'Return Full Response',

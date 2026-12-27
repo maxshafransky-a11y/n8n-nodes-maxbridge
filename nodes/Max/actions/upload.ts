@@ -5,6 +5,7 @@ import { getMaxNode } from '../maxNodeContext';
 import type { MaxApiCredentialsShape } from '../transport/maxApiRequest';
 import { maxApiRequest } from '../transport/maxApiRequest';
 import {
+	type MaxUploadType,
 	buildMaxMessageAttachment,
 	buildMaxUploadFormData,
 	buildMaxUploadRequestQuery,
@@ -28,6 +29,47 @@ const createContinueOnFailItem = (itemIndex: number, error: unknown): INodeExecu
 		item: itemIndex,
 	},
 });
+
+export const uploadAttachment = async (
+	context: IExecuteFunctions,
+	credentials: MaxApiCredentialsShape,
+	itemIndex: number,
+	attachmentType: MaxUploadType,
+	binaryProperty: string,
+	fileName?: string,
+): Promise<IDataObject> => {
+	const binaryData = context.helpers.assertBinaryData(itemIndex, binaryProperty);
+	const buffer = await context.helpers.getBinaryDataBuffer(itemIndex, binaryProperty);
+	const uploadLinkResponse = asDataObject(
+		await maxApiRequest(context, credentials, 'POST', '/uploads', {
+			query: buildMaxUploadRequestQuery(attachmentType),
+		}),
+		'MAX upload link response must be an object.',
+	);
+	if (typeof uploadLinkResponse.url !== 'string' || uploadLinkResponse.url.length === 0) {
+		throw new Error('MAX upload link response does not contain a valid upload URL.');
+	}
+
+	const uploadResult = asDataObject(
+		await maxUploadBinaryRequest(
+			context,
+			credentials,
+			uploadLinkResponse.url,
+			buildMaxUploadFormData({
+				data: buffer,
+				fileName: fileName?.trim() || binaryData.fileName || binaryProperty,
+				mimeType: binaryData.mimeType,
+			}),
+		),
+		'MAX upload result must be an object.',
+	);
+
+	return {
+		attachment: buildMaxMessageAttachment(attachmentType, uploadLinkResponse, uploadResult),
+		uploadLink: uploadLinkResponse,
+		uploadResult,
+	};
+};
 
 export const executeUploadResource = async (
 	context: IExecuteFunctions,
@@ -72,37 +114,7 @@ export const executeUploadResource = async (
 				}
 				case 'uploadAndReturnAttachment': {
 					const binaryProperty = context.getNodeParameter('binaryProperty', itemIndex) as string;
-					const binaryData = context.helpers.assertBinaryData(itemIndex, binaryProperty);
-					const buffer = await context.helpers.getBinaryDataBuffer(itemIndex, binaryProperty);
-					const uploadLinkResponse = asDataObject(
-						await maxApiRequest(context, credentials, 'POST', '/uploads', {
-							query: buildMaxUploadRequestQuery(attachmentType),
-						}),
-						'MAX upload link response must be an object.',
-					);
-					if (typeof uploadLinkResponse.url !== 'string' || uploadLinkResponse.url.length === 0) {
-						throw new Error('MAX upload link response does not contain a valid upload URL.');
-					}
-
-					const uploadResult = asDataObject(
-						await maxUploadBinaryRequest(
-							context,
-							credentials,
-							uploadLinkResponse.url,
-							buildMaxUploadFormData({
-								data: buffer,
-								fileName: binaryData.fileName ?? binaryProperty,
-								mimeType: binaryData.mimeType,
-							}),
-						),
-						'MAX upload result must be an object.',
-					);
-
-					response = {
-						attachment: buildMaxMessageAttachment(attachmentType, uploadLinkResponse, uploadResult),
-						uploadLink: uploadLinkResponse,
-						uploadResult,
-					};
+					response = await uploadAttachment(context, credentials, itemIndex, attachmentType, binaryProperty);
 					break;
 				}
 				default:

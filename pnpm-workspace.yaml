@@ -1,0 +1,9 @@
+minimumReleaseAge: 2880
+minimumReleaseAgeStrict: true
+trustLockfile: false
+
+# Keep the scanner's temporary-file helper on the patched 0.2.x line.
+overrides:
+  '@n8n/scan-community-package@1.7.2>tmp': 0.2.7
+  'qs@6.16.0': 6.16.1
+  'semver@7.7.3': 7.8.6

@@ -1,4 +1,6 @@
 import type { IDataObject } from 'n8n-workflow';
+import { NodeOperationError } from 'n8n-workflow';
+import { getMaxNode } from '../maxNodeContext';
 
 import {
 	DEFAULT_ATTACHMENT_RETRY_BASE_DELAY_MS,
@@ -80,7 +82,7 @@ export const parseMaxJsonParameter = (value: unknown, parameterName: string): un
 	try {
 		return JSON.parse(trimmedValue);
 	} catch {
-		throw new Error(`Invalid JSON in ${parameterName}.`);
+		throw new NodeOperationError(getMaxNode({}), `Invalid JSON in ${parameterName}.`);
 	}
 };
 
@@ -98,6 +100,13 @@ export const buildMaxSendMessageQuery = (
 	}
 
 	return query;
+};
+
+export const parseMessageLink = (value: unknown): IDataObject | undefined => {
+	const link = parseMaxJsonParameter(value, 'Link');
+	if (link === undefined) return undefined;
+	const data = asDataObject(link, 'Link');
+	return Object.keys(data).length ? data : undefined;
 };
 
 export const buildMaxMessageBody = ({
@@ -120,10 +129,8 @@ export const buildMaxMessageBody = ({
 		body.attachments = asDataObjectArray(parsedAttachments, 'Attachments');
 	}
 
-	const parsedLink = parseMaxJsonParameter(link, 'Link');
-	if (parsedLink !== undefined) {
-		body.link = asDataObject(parsedLink, 'Link');
-	}
+	const parsedLink = parseMessageLink(link);
+	if (parsedLink) body.link = parsedLink;
 
 	if (typeof notify === 'boolean') {
 		body.notify = notify;

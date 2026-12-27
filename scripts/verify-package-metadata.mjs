@@ -69,8 +69,9 @@ for (const compiledFilePath of distFiles) {
 
 if (existsSync(releaseWorkflowPath)) {
 	const releaseWorkflow = readFileSync(releaseWorkflowPath, 'utf8');
-	if (!releaseWorkflow.includes('npm publish --provenance --access public')) {
-		errors.push('Release workflow must publish with npm provenance.');
+	if (!releaseWorkflow.includes('npm stage publish ./release.tgz --ignore-scripts --provenance --access public') ||
+		/\bnpm (?:publish|stage approve)\b/.test(releaseWorkflow)) {
+		errors.push('Release workflow must stage the verified archive with provenance and leave approval to npm.');
 	}
 }
 

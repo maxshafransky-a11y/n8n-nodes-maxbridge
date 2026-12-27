@@ -123,6 +123,6 @@ const uploadRequestOptions = upload.buildMaxUploadBinaryRequestOptions(
 );
 assert.equal(uploadRequestOptions.method, 'POST', 'upload requests should use POST');
 assert.equal(uploadRequestOptions.url, 'https://upload.max.example', 'upload requests should keep the upload URL');
-assert.equal(uploadRequestOptions.headers.Authorization, 'token-1', 'upload requests should send the MAX access token in the Authorization header');
+assert.equal(uploadRequestOptions.headers?.Authorization, undefined, 'only the upload slot request uses the bot token');
 
 console.log('message helper checks passed');

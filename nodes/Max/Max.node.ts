@@ -1,11 +1,10 @@
-import type {
-	IExecuteFunctions,
-	INodeExecutionData,
-	INodeType,
-	INodeTypeDescription,
-} from 'n8n-workflow';
+import type { IExecuteFunctions, INodeExecutionData, INodeType, INodeTypeDescription } from 'n8n-workflow';
 import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
+import { executeAdditionalResource } from './actions/resources';
+import { botOperations, botFields } from './descriptions/BotDescription';
+import { chatOperations, chatFields } from './descriptions/ChatDescription';
+import { videoOperations, videoFields } from './descriptions/VideoDescription';
 import { executeMessageResource } from './actions/message';
 import { getMaxNode } from './maxNodeContext';
 import { executeRawApiResource } from './actions/rawApi';
@@ -17,7 +16,7 @@ import type { MaxApiCredentialsShape } from './transport/maxApiRequest';
 
 export class Max implements INodeType {
 	description: INodeTypeDescription = {
-		displayName: 'Max',
+		displayName: 'MAX Bridge',
 		name: 'max',
 		icon: {
 			light: 'file:../../icons/max.svg',
@@ -27,15 +26,14 @@ export class Max implements INodeType {
 		version: 1,
 		usableAsTool: {
 			replacements: {
-				displayName: 'Max Tool',
 				description: 'Use the MAX Bot API from an AI Agent tool connection',
-                subtitle: '={{ "AI tool" }}',
+				subtitle: '={{ "AI tool" }}',
 			},
 		},
 		subtitle: '={{ $parameter["operation"] + ": " + $parameter["resource"] }}',
 		description: 'Interact with the MAX Bot API',
 		defaults: {
-			name: 'Max',
+			name: 'MAX Bridge',
 		},
 		inputs: [NodeConnectionTypes.Main],
 		outputs: [NodeConnectionTypes.Main],
@@ -52,21 +50,30 @@ export class Max implements INodeType {
 				type: 'options',
 				noDataExpression: true,
 				options: [
+					{ name: 'Bot', value: 'bot' },
+					{ name: 'Chat', value: 'chat' },
 					{
 						name: 'Message',
 						value: 'message',
 					},
 					{
-						name: 'Upload',
-						value: 'upload',
-					},
-					{
 						name: 'Raw API',
 						value: 'rawApi',
 					},
+					{
+						name: 'Upload',
+						value: 'upload',
+					},
+					{ name: 'Video', value: 'video' },
 				],
 				default: 'message',
 			},
+			botOperations,
+			...botFields,
+			chatOperations,
+			...chatFields,
+			videoOperations,
+			...videoFields,
 			...messageDescription,
 			...uploadDescription,
 			...rawApiDescription,
@@ -78,7 +85,13 @@ export class Max implements INodeType {
 		const resource = this.getNodeParameter('resource', 0) as string;
 
 		switch (resource) {
+			case 'bot':
+			case 'chat':
+			case 'video':
+				return [await executeAdditionalResource(this, credentials, resource)];
 			case 'message':
+				if (this.getNodeParameter('operation', 0) === 'getAll')
+					return [await executeAdditionalResource(this, credentials, resource)];
 				return [await executeMessageResource(this, credentials)];
 			case 'upload':
 				return [await executeUploadResource(this, credentials)];
@@ -89,4 +102,3 @@ export class Max implements INodeType {
 		}
 	}
 }
-
