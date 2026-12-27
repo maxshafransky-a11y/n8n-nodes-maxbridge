@@ -88,9 +88,10 @@ test('legacy URL still authenticates when n8n saves before the registration repl
 	assert.equal(snapshot.subscriptionUrl, url);
 	assert.equal(await hook.checkExists.call(saved), false);
 	const previous = sent;
-	await hook.create.call(saved);
+	await assert.rejects(hook.create.call(saved), /ownership/i);
+	assert.equal(snapshot.unconfirmedUrl, url);
 	assert.ok(previous === sent);
-	assert.equal(await hook.checkExists.call(saved), true);
+	assert.equal(await hook.checkExists.call(saved), false);
 });
 
 for (const failure of ['timeout', 'empty', 'rejected']) {
@@ -104,6 +105,7 @@ for (const failure of ['timeout', 'empty', 'rejected']) {
 			getWorkflowStaticData: () => state,
 			getNodeParameter: (_key: string, def: unknown) => def,
 			helpers: { httpRequestWithAuthentication: async (_type: string, options: any) => {
+				if (options.method === 'GET') return { subscriptions: [] };
 				intermediate = JSON.parse(JSON.stringify(state));
 				state.unrelated = 'changed while waiting';
 				if (failure === 'timeout') throw Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' });
@@ -134,12 +136,7 @@ for (const failure of ['timeout', 'empty', 'rejected']) {
 		};
 		const hook = trigger.webhookMethods.default;
 		assert.equal(await hook.checkExists.call(ctx), false);
-		if (failure === 'timeout') {
-			await assert.rejects(hook.create.call(ctx), /ownership/i);
-			assert.equal(state.unconfirmedUrl, url);
-			return;
-		}
-		await hook.create.call(ctx);
-		assert.equal(await hook.checkExists.call(ctx), true);
+		await assert.rejects(hook.create.call(ctx), /ownership/i);
+		assert.equal(state.unconfirmedUrl, url);
 	});
 }

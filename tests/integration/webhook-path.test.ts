@@ -133,15 +133,17 @@ async function run() {
 	path = 'renamed';
 	uncertain = [previous, resolve(path)];
 	await assert.rejects(hook.create.call(ctx));
-	assert.equal(calls.at(-2).method, 'GET');
-	assert.equal(calls.at(-1).qs.url, resolve(path));
+	assert.equal(calls.at(-2).method, 'DELETE');
+	assert.equal(calls.at(-1).method, 'GET');
+	assert.equal(calls.at(-2).qs.url, previous);
+	assert.equal(state.unconfirmedUrl, resolve(path));
 	assert.equal(state.subscriptionUrl, previous);
 	uncertain = [resolve(path)];
 	registered.delete(previous);
 	const beforeRecovery = calls.length;
 	await hook.create.call(ctx);
 	// No old registration remains on read-back. Never delete it again.
-	assert.deepEqual(calls.slice(beforeRecovery).map((call: any) => call.method), ['GET', 'GET', 'POST', 'GET']);
+	assert.deepEqual(calls.slice(beforeRecovery).map((call: any) => call.method), ['GET', 'GET']);
 	assert.equal(state.subscriptionUrl, resolve(path));
 	assert.ok(state.generatedSecret !== rotated);
 	uncertain = undefined;

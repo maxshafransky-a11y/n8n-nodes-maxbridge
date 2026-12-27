@@ -104,6 +104,8 @@ export const getMaxBaseUrl = (credentials: MaxApiCredentialsShape): string => {
 	if (credentials.useCustomBaseUrl) {
 		if (!credentials.baseUrl) throw new Error('Enter the HTTPS base URL or disable Use Custom Base URL.');
 		const url = new URL(credentials.baseUrl);
+		if (credentials.accessToken && url.hostname.includes(credentials.accessToken.toLowerCase()))
+			throw new Error('Set the MAX access token in credentials only.');
 		if (url.protocol !== 'https:' || url.username || url.password || /[?#\s\\]/.test(credentials.baseUrl))
 			throw new Error('Use a trusted HTTPS base URL without credentials, a query or a fragment.');
 		return credentials.baseUrl.replace(/\/+$/, '');

@@ -48,6 +48,27 @@ for (const version of [1, 2]) {
 			}
 		});
 
+		test(`restore on a second read without rewriting 0.1.5 v${version} manual=${!!secret}`, async () => {
+			for (const mode of ['activate', 'init', 'leadershipChange', 'update']) {
+				const f = fixture(version, secret);
+				const ctx = f.context('trigger', live, mode);
+				const request = ctx.helpers.httpRequestWithAuthentication;
+				ctx.helpers.httpRequestWithAuthentication = async (id, req) => {
+					if (req.method === 'POST') { f.calls.push(req.method); throw { response: { status: 504 } }; }
+					return request(id, req);
+				};
+				f.remote.clear();
+				assert.equal(await hook.checkExists.call(ctx), false);
+				f.remote.set(live, ['message_created']);
+				assert.equal(await hook.create.call(ctx), true);
+				assert.deepEqual(f.calls, ['GET', 'GET']);
+				assert.equal(f.state.subscriptionTime, 1700000000000);
+				assert.equal(f.state.generatedSecret, undefined);
+				const authorized = { ...ctx, getHeaderData: () => secret ? { 'x-max-bot-api-secret': secret } : {} };
+				assert.ok((await trigger.webhook.call(authorized)).workflowData);
+			}
+		});
+
 		for (const occupied of [true, false]) {
 			test(`test cleanup never removes production v${version} manual=${!!secret} occupied=${occupied}`, async () => {
 				const f = fixture(version, secret);
@@ -76,7 +97,8 @@ for (const fault of [400, 401, 403, 'ENOTFOUND', 'ETIMEDOUT', 500]) {
 	test('legacy renewal retains protection for ambiguous failures only ' + fault, async () => {
 		const f = fixture(1);
 		const ctx = f.context();
-		ctx.helpers.httpRequestWithAuthentication = async () => {
+		ctx.helpers.httpRequestWithAuthentication = async (_: string, o: any) => {
+			if (o.method === 'GET') return { subscriptions: [] };
 			throw typeof fault === 'number' ? { response: { status: fault } } : { code: fault };
 		};
 		await assert.rejects(hook.create.call(ctx));

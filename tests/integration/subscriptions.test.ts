@@ -11,7 +11,7 @@ async function main() {
 	assert.equal(trigger.description.displayName, 'MAX Bridge Trigger');
 	const url = 'https://example.test/hook';
 	const hook = trigger.webhookMethods.default;
-	let state: Record<string, unknown> = { subscriptionUrl: url };
+	let state: Record<string, unknown> = { subscriptionUrl: url, subscriptionTime: 1700000000000 };
 	let params: Record<string, unknown> = { updateTypes: ['comment_created'] };
 	let stored = { url, time: 1700000000000, update_types: ['message_created'] };
 	let sent: any;

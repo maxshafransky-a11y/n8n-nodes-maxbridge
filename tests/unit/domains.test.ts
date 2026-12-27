@@ -22,6 +22,23 @@ async function main() {
 	}
 	assert.deepEqual(customCalls, ['https://proxy.test/path', 'https://proxy.test/a%3Fb%23c']);
 	const primary = 'https://platform-api2.max.ru';
+	const accessToken = 'DummyBridgeValue';
+	const imported = Object.freeze({ accessToken, useCustomBaseUrl: true });
+	for (const host of [accessToken, 'prefix-dummybridgevalue', 'DUMMYBRIDGEVALUE', '%44ummyBridgeValue']) {
+		const credentials = Object.freeze({ ...imported, baseUrl: 'https://' + host + '.example.test/api' });
+		const before = customCalls.length;
+		await assert.rejects(maxApiRequest(customContext, credentials, 'GET', '/me'),
+			/Set the MAX access token in credentials only/);
+		assert.equal(customCalls.length, before);
+	}
+	const trusted = 'https://proxy.test:8443/100%advert';
+	await maxApiRequest(customContext, { ...imported, baseUrl: trusted }, 'GET', '/me');
+	assert.equal(customCalls.at(-1), trusted);
+	for (const apiDomain of ['auto', 'api2', 'legacy']) {
+		const saved = { accessToken, apiDomain, useCustomBaseUrl: false, baseUrl: 'https://' + accessToken + '.test' };
+		assert.equal(buildMaxApiRequestOptions(saved, 'GET', '/me').baseURL,
+			apiDomain === 'legacy' ? 'https://platform-api.max.ru' : primary);
+	}
 	const options = buildMaxApiRequestOptions({}, 'GET', 'me');
 	assert.equal(options.baseURL, primary);
 	assert.equal(options.disableFollowRedirect, true);

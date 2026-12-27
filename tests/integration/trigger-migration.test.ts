@@ -9,6 +9,7 @@ function fixture() {
 	const state: any = { subscriptionUrl: url };
 	const params: any = { updateTypes: ['message_created'], webhookPath: '', webhookSecret: '' };
 	const requests: any[] = [];
+	let prior: any;
 	let remote: any = { url, update_types: params.updateTypes };
 	let headers = {};
 	let status = 200;
@@ -27,7 +28,9 @@ function fixture() {
 		helpers: {
 			httpRequestWithAuthentication: async (_type: string, o: any) => {
 				requests.push(o);
-				if (o.method === 'GET') return { subscriptions: remote ? [remote] : [] };
+				if (o.method === 'GET') return { subscriptions: [prior, remote].filter(Boolean) };
+				if (o.method === 'DELETE' && prior?.url === o.qs.url) prior = undefined;
+				if (o.method === 'POST' && remote?.url !== o.body.url) prior = remote;
 				if (o.method === 'POST') remote = { url: o.body.url, time: 1700000000000, update_types: o.body.update_types };
 				return { success: true };
 			},
@@ -58,8 +61,8 @@ test('upgrade URL-only state once without dropping a working URL', async () => {
 		assert.deepEqual(state, { subscriptionUrl: url });
 		await hook.create.call(ctx);
 		assert.equal(await hook.checkExists.call(ctx), true);
-		assert.deepEqual(requests.map((r: any) => r.method), ['GET', 'POST', 'GET', 'GET']);
-		const actual = requests[1].body.secret;
+		assert.deepEqual(requests.map((r: any) => r.method), ['GET', 'GET', 'POST', 'GET', 'GET']);
+		const actual = requests[2].body.secret;
 		assert.ok(actual && (!manual || actual === manual));
 		assert.equal(await deliver(actual), true);
 		assert.equal(await deliver('wrong-key'), false);
@@ -154,7 +157,8 @@ test('delete retains local ownership until MAX confirms removal', async () => {
 	for (const reply of [{}, { success: true }, { success: false, code: 'not.found' }]) {
 		const f = fixture();
 		f.state.manualSecret = true;
-		f.ctx.helpers.httpRequestWithAuthentication = async () => (reply as any);
+		f.ctx.helpers.httpRequestWithAuthentication = async (_, o) => o.method === 'GET'
+			? { subscriptions: [{ url, time: 1700000000000, update_types: f.params.updateTypes }] } : (reply as any);
 		if ('success' in reply) {
 			assert.equal(await hook.delete.call(f.ctx), true);
 			assert.deepEqual(f.state, {});
@@ -177,7 +181,8 @@ test('an existing verified manual secret remains usable when changing the path',
 
 test('empty registration responses do not confirm a subscription', async () => {
 	const f = fixture();
-	f.ctx.helpers.httpRequestWithAuthentication = async () => ({} as any);
+	f.ctx.helpers.httpRequestWithAuthentication = async (_, o) => o.method === 'GET'
+		? { subscriptions: [] } : ({} as any);
 	await assert.rejects(hook.create.call(f.ctx));
 	assert.equal(f.state.subscriptionUrl, url);
 	assert.equal(f.state.manualSecret, undefined);

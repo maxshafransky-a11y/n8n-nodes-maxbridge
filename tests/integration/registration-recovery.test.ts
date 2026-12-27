@@ -109,7 +109,7 @@ for (const version of [1, 2]) {
 
 	test('an explicit 429 rolls back only the staged legacy secret v' + version, async () => {
 		const f = fixture(version);
-		f.state.subscriptionUrl = url;
+		Object.assign(f.state, { subscriptionUrl: url, subscriptionTime: time });
 		f.ctx.helpers.httpRequestWithAuthentication = async (_, req) => {
 			f.calls.push(req.method);
 			if (req.method === 'GET') return { subscriptions: [{ url, time, update_types: ['message_created'] }] };
@@ -188,7 +188,7 @@ for (const version of [1, 2]) {
 	for (const changedTime of [false, true]) {
 		test('legacy recovery requires ownership after three failed reads v' + version + ' changed=' + changedTime, async () => {
 			const f = fixture(version);
-			f.state.subscriptionUrl = url;
+			Object.assign(f.state, { subscriptionUrl: url, subscriptionTime: time });
 			f.remote.set(url, { url, time, update_types: ['message_created'] });
 			f.readFailures(3);
 			assert.equal(await hooks.checkExists.call(f.ctx), false);
@@ -244,7 +244,7 @@ for (const version of [1, 2]) {
 		test('accepted change cannot replay on a stale empty list v' + version + ' ' + start, async () => {
 			const target = start === 'move' ? other : url;
 			const f = fixture(version, target);
-			f.state.subscriptionUrl = url;
+			Object.assign(f.state, { subscriptionUrl: url, subscriptionTime: time });
 			if (start !== 'legacy') Object.assign(f.state, {
 				subscriptionTime: time, manualSecret: false, generatedSecret: 'fixture-saved',
 			});
@@ -287,7 +287,7 @@ for (const version of [1, 2]) {
 		test('two failed reads after accepted POST recover without a second write v' + version + ' ' + start, async () => {
 			const f = fixture(version, start === 'move' ? other : url);
 			if (start === 'legacy' || start === 'move') {
-				f.state.subscriptionUrl = url;
+				Object.assign(f.state, { subscriptionUrl: url, subscriptionTime: time });
 				f.remote.set(url, { url, time, update_types: ['message_created'] });
 			}
 			if (start === 'move') f.state.subscriptionTime = time;
