@@ -107,7 +107,7 @@ export const executeMessageResource = async (
 			const operation = context.getNodeParameter('operation', itemIndex) as string;
 			let response: unknown;
 			const extra: IDataObject = {};
-			const requiredId = (field: string, label = 'A message or callback ID') => {
+			const requiredId = (field: string, label = 'Message ID') => {
 				const raw = context.getNodeParameter(field, itemIndex, '');
 				if (Number.isFinite(raw) && !Number.isSafeInteger(raw))
 					throw new NodeOperationError(getMaxNode(context),
@@ -132,6 +132,9 @@ export const executeMessageResource = async (
 					const recipientType = context.getNodeParameter('recipientType', itemIndex) as 'chat' | 'user';
 					const recipientParameter = recipientType === 'chat' ? 'chatId' : 'userId';
 					const recipientId = requiredId(recipientParameter, recipientType === 'chat' ? 'Chat ID' : 'User ID');
+					if (getMaxNode(context).typeVersion >= 2 && !/^-?\d+$/.test(recipientId))
+						throw new NodeOperationError(getMaxNode(context),
+							`${recipientType === 'chat' ? 'Chat ID' : 'User ID'} must be a number.`, { itemIndex });
 					const additionalFields = context.getNodeParameter('additionalFields', itemIndex, {}) as IDataObject;
 					const replyId = additionalFields.replyToMessageId as string | undefined;
 					const forwardId = additionalFields.forwardMessageId as string | undefined;
@@ -257,7 +260,7 @@ export const executeMessageResource = async (
 				case 'edit':
 				case 'answerCallback': {
 					const callback = operation === 'answerCallback';
-					const id = requiredId(callback ? 'callbackId' : 'messageId');
+					const id = requiredId(callback ? 'callbackId' : 'messageId', callback ? 'Callback ID' : 'Message ID');
 					extra[callback ? 'callbackId' : 'messageId'] = id;
 					const additionalFields = context.getNodeParameter('additionalFields', itemIndex, {}) as IDataObject;
 					let message: IDataObject = {};
@@ -272,7 +275,10 @@ export const executeMessageResource = async (
 						message = buildMaxMessageBody({
 							text,
 							format: format(),
-							attachments: additionalFields.attachmentsJson,
+							// v1 gave explicitly supplied JSON priority over Keep Unchanged.
+							attachments: getMaxNode(context).typeVersion >= 2 &&
+								context.getNodeParameter('attachmentsMode', itemIndex, 'keep') !== 'replace'
+								? undefined : additionalFields.attachmentsJson,
 							link: additionalFields.linkJson,
 							notify: typeof additionalFields.notify === 'boolean' ? additionalFields.notify : undefined,
 						});
@@ -334,7 +340,10 @@ export const executeMessageResource = async (
 				continue;
 			}
 
-			throw error instanceof NodeOperationError ? error : toMaxNodeApiError(getMaxNode(context), error);
+			if (error instanceof NodeOperationError && error.node === getMaxNode({}))
+				throw new NodeOperationError(getMaxNode(context), error.message, { itemIndex });
+			if (error instanceof NodeOperationError) error.context.itemIndex = itemIndex;
+			throw error instanceof NodeOperationError ? error : toMaxNodeApiError(getMaxNode(context), error, itemIndex);
 		}
 	}
 

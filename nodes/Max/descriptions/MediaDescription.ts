@@ -1,4 +1,3 @@
-// Attachment and keyboard fields adapted from Wildbots (MIT).
 import type { IDisplayOptions, INodeProperties } from 'n8n-workflow';
 const buttonTypeOptions = [
 	{
@@ -234,7 +233,7 @@ export function attachmentsField(displayOptions: IDisplayOptions): INodeProperti
 						displayName: 'Send As',
 						name: 'mediaType',
 						type: 'options',
-						options: [{ name: 'Auto-Detect From MIME Type', value: 'auto' }, ...mediaTypeOptions],
+						options: [{ name: 'Detect MIME Type Automatically', value: 'auto' }, ...mediaTypeOptions],
 						default: 'auto',
 						displayOptions: { show: { source: ['binary'] } },
 					},
@@ -273,6 +272,6 @@ export const attachmentsModeField = (displayOptions: IDisplayOptions): INodeProp
 		{ name: 'Remove All', value: 'remove', description: 'Remove all attachments and the keyboard' },
 	],
 	default: 'keep',
-	description: 'MAX stores the keyboard as an attachment, so both are replaced together',
+	description: 'Choose <b>Replace</b> to supply new files, buttons or JSON. <b>Remove All</b> clears files and buttons together. In version 1, explicit JSON overrides <b>Keep Unchanged</b>.',
 	displayOptions,
 });

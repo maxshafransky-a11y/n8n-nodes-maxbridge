@@ -77,15 +77,15 @@ All MAX HTTP traffic goes through a centralized helper.
 This keeps auth, base URL, query normalization, and request behavior in one place.
 
 Main file:
-- [maxApiRequest.ts](/M:/боты/codex/Учебный%20проект/nodes/Max/transport/maxApiRequest.ts)
+- [maxApiRequest.ts](./nodes/Max/transport/maxApiRequest.ts)
 
 ### 3. Shared upload and error layers
 
 Uploads and error normalization are not duplicated across operations.
 
 Main files:
-- [maxUpload.ts](/M:/боты/codex/Учебный%20проект/nodes/Max/uploads/maxUpload.ts)
-- [maxApiError.ts](/M:/боты/codex/Учебный%20проект/nodes/Max/errors/maxApiError.ts)
+- [maxUpload.ts](./nodes/Max/uploads/maxUpload.ts)
+- [maxApiError.ts](./nodes/Max/errors/maxApiError.ts)
 
 ### 4. Trigger is not an AI tool
 
@@ -94,7 +94,7 @@ It must be activated and published through the normal trigger lifecycle.
 It is intentionally not exposed as an AI tool.
 
 Main file:
-- [MaxTrigger.node.ts](/M:/боты/codex/Учебный%20проект/nodes/MaxTrigger/MaxTrigger.node.ts)
+- [MaxTrigger.node.ts](./nodes/MaxTrigger/MaxTrigger.node.ts)
 
 ### 5. Action node can also be used as an AI tool
 
@@ -102,7 +102,7 @@ The `Max` action node exposes an AI-tool variant named `Max Tool`.
 This keeps the normal action node and the AI-tool presentation separate in the UI.
 
 Main file:
-- [Max.node.ts](/M:/боты/codex/Учебный%20проект/nodes/Max/Max.node.ts)
+- [Max.node.ts](./nodes/Max/Max.node.ts)
 
 ## What Was Added Recently
 
@@ -114,7 +114,7 @@ Main file:
 - troubleshooting knowledge for self-hosted Docker installs
 
 New shared helper file:
-- [maxNodeContext.ts](/M:/боты/codex/Учебный%20проект/nodes/Max/maxNodeContext.ts)
+- [maxNodeContext.ts](./nodes/Max/maxNodeContext.ts)
 
 ### Changed
 
@@ -167,12 +167,12 @@ Reason:
 - on top of that, older action-node catch blocks could replace the original error with another `getNode()` failure
 
 Main fixed files:
-- [maxApiRequest.ts](/M:/боты/codex/Учебный%20проект/nodes/Max/transport/maxApiRequest.ts)
-- [message.ts](/M:/боты/codex/Учебный%20проект/nodes/Max/actions/message.ts)
-- [rawApi.ts](/M:/боты/codex/Учебный%20проект/nodes/Max/actions/rawApi.ts)
-- [upload.ts](/M:/боты/codex/Учебный%20проект/nodes/Max/actions/upload.ts)
-- [Max.node.ts](/M:/боты/codex/Учебный%20проект/nodes/Max/Max.node.ts)
-- [maxNodeContext.ts](/M:/боты/codex/Учебный%20проект/nodes/Max/maxNodeContext.ts)
+- [maxApiRequest.ts](./nodes/Max/transport/maxApiRequest.ts)
+- [message.ts](./nodes/Max/actions/message.ts)
+- [rawApi.ts](./nodes/Max/actions/rawApi.ts)
+- [upload.ts](./nodes/Max/actions/upload.ts)
+- [Max.node.ts](./nodes/Max/Max.node.ts)
+- [maxNodeContext.ts](./nodes/Max/maxNodeContext.ts)
 
 ## Why The `this.getNode is not a function` Error Happened
 
@@ -202,9 +202,9 @@ This was the key bug that made action nodes and trigger-related requests fail in
 ## Tests That Now Protect This
 
 Main test files:
-- [transport.test.cjs](/M:/боты/codex/Учебный%20проект/tests/unit/transport.test.cjs)
-- [action-execution.test.cjs](/M:/боты/codex/Учебный%20проект/tests/unit/action-execution.test.cjs)
-- [maxTrigger.test.cjs](/M:/боты/codex/Учебный%20проект/tests/integration/maxTrigger.test.cjs)
+- [transport.test.cjs](./tests/unit/transport.test.cjs)
+- [action-execution.test.cjs](./tests/unit/action-execution.test.cjs)
+- [maxTrigger.test.cjs](./tests/integration/maxTrigger.test.cjs)
 
 What they now cover:
 - request helper is called with the correct bound context
@@ -264,29 +264,29 @@ Current local state at the time of this context update:
 ## Important Files
 
 ### Credentials
-- [MaxApi.credentials.ts](/M:/боты/codex/Учебный%20проект/credentials/MaxApi.credentials.ts)
+- [MaxApi.credentials.ts](./credentials/MaxApi.credentials.ts)
 
 ### Max action node
-- [Max.node.ts](/M:/боты/codex/Учебный%20проект/nodes/Max/Max.node.ts)
-- [message.ts](/M:/боты/codex/Учебный%20проект/nodes/Max/actions/message.ts)
-- [rawApi.ts](/M:/боты/codex/Учебный%20проект/nodes/Max/actions/rawApi.ts)
-- [upload.ts](/M:/боты/codex/Учебный%20проект/nodes/Max/actions/upload.ts)
-- [messageHelpers.ts](/M:/боты/codex/Учебный%20проект/nodes/Max/actions/messageHelpers.ts)
-- [maxApiRequest.ts](/M:/боты/codex/Учебный%20проект/nodes/Max/transport/maxApiRequest.ts)
-- [maxApiError.ts](/M:/боты/codex/Учебный%20проект/nodes/Max/errors/maxApiError.ts)
-- [maxUpload.ts](/M:/боты/codex/Учебный%20проект/nodes/Max/uploads/maxUpload.ts)
-- [maxNodeContext.ts](/M:/боты/codex/Учебный%20проект/nodes/Max/maxNodeContext.ts)
+- [Max.node.ts](./nodes/Max/Max.node.ts)
+- [message.ts](./nodes/Max/actions/message.ts)
+- [rawApi.ts](./nodes/Max/actions/rawApi.ts)
+- [upload.ts](./nodes/Max/actions/upload.ts)
+- [messageHelpers.ts](./nodes/Max/actions/messageHelpers.ts)
+- [maxApiRequest.ts](./nodes/Max/transport/maxApiRequest.ts)
+- [maxApiError.ts](./nodes/Max/errors/maxApiError.ts)
+- [maxUpload.ts](./nodes/Max/uploads/maxUpload.ts)
+- [maxNodeContext.ts](./nodes/Max/maxNodeContext.ts)
 
 ### Trigger node
-- [MaxTrigger.node.ts](/M:/боты/codex/Учебный%20проект/nodes/MaxTrigger/MaxTrigger.node.ts)
-- [triggerHelpers.ts](/M:/боты/codex/Учебный%20проект/nodes/MaxTrigger/triggerHelpers.ts)
+- [MaxTrigger.node.ts](./nodes/MaxTrigger/MaxTrigger.node.ts)
+- [triggerHelpers.ts](./nodes/MaxTrigger/triggerHelpers.ts)
 
 ### Tests
-- [transport.test.cjs](/M:/боты/codex/Учебный%20проект/tests/unit/transport.test.cjs)
-- [message-helpers.test.cjs](/M:/боты/codex/Учебный%20проект/tests/unit/message-helpers.test.cjs)
-- [message-retry.test.cjs](/M:/боты/codex/Учебный%20проект/tests/unit/message-retry.test.cjs)
-- [action-execution.test.cjs](/M:/боты/codex/Учебный%20проект/tests/unit/action-execution.test.cjs)
-- [maxTrigger.test.cjs](/M:/боты/codex/Учебный%20проект/tests/integration/maxTrigger.test.cjs)
+- [transport.test.cjs](./tests/unit/transport.test.cjs)
+- [message-helpers.test.cjs](./tests/unit/message-helpers.test.cjs)
+- [message-retry.test.cjs](./tests/unit/message-retry.test.cjs)
+- [action-execution.test.cjs](./tests/unit/action-execution.test.cjs)
+- [maxTrigger.test.cjs](./tests/integration/maxTrigger.test.cjs)
 
 ## Reuse Guidance For Future n8n Nodes
 

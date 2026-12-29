@@ -4,12 +4,59 @@ MAX Bridge connects [n8n](https://n8n.io/) to the [MAX Bot API](https://dev.max.
 
 This is an independently maintained community integration. [The first commit](https://github.com/maxshafransky-a11y/n8n-nodes-maxbridge/commit/134ebb1) dates to March 18, 2026. The [npm package](https://www.npmjs.com/package/n8n-nodes-maxbridge?activeTab=versions) continues the same release history, including [0.1.5](https://registry.npmjs.org/n8n-nodes-maxbridge/0.1.5). See the [changelog](https://github.com/maxshafransky-a11y/n8n-nodes-maxbridge/blob/main/CHANGELOG.md) before upgrading.
 
+> **Upgrading to n8n 3?** Check your server settings before upgrading. n8n 3 disables unverified packages by default. Existing installations of MAX Bridge may stop loading. MAX Bridge is for self-hosted n8n and is unavailable on n8n Cloud.
+>
+> **Переходите на n8n 3?** Проверьте настройки сервера заранее. [Инструкция на русском](#ru-n8n-3).
+
+## Moving to n8n 3
+
+On n8n 2, ask an owner or administrator to open **Settings → Migration Report → Instance issues**. Record your installed versions and back up the database, encryption key, persistent n8n volume and deployment settings together. A workflow export alone cannot restore credentials or subscriptions.
+
+### Standard npm installation
+
+If your security policy allows unverified packages, set both environment variables on the n8n server, workers and separate webhook processors. In Docker Compose, merge these lines into each service’s existing environment.
+
+```yaml
+environment:
+  N8N_COMMUNITY_PACKAGES_ENABLED: "true"
+  N8N_UNVERIFIED_PACKAGES_ENABLED: "true"
+```
+
+The first setting enables community packages and defaults to true. The second allows **all** unverified packages on the instance, including MAX Bridge. Only install packages you trust. Recreate the affected containers without removing persistent volumes. A simple restart does not apply changes to the Compose environment.
+
+### Managed installation with a pinned version
+
+To keep `N8N_UNVERIFIED_PACKAGES_ENABLED=false`, leave community packages enabled and ask your administrator to use the [managed package list](https://docs.n8n.io/integrations/community-nodes/installation-and-management/environment-variable-installation/). **Include every community package you need before enabling this mode.** n8n removes installed packages missing from the list at startup and makes **Community nodes** read-only.
+
+For MAX Bridge, add an object with `name` set to `n8n-nodes-maxbridge`, the exact `version` and its trusted SHA-512 `checksum` to the JSON array in `N8N_COMMUNITY_PACKAGES`. Compare npm’s `dist.integrity` with the archive you reviewed. Update the checksum whenever you change versions. Set `N8N_COMMUNITY_PACKAGES_MANAGED_BY_ENV=true` only after reviewing the complete list.
+
+### Before switching over
+
+Test on a copy with production triggers and outbound automations disabled. Keep the same package version on all processes. Use a test bot and a separate webhook URL. Confirm that **MAX Bridge**, **MAX Bridge Trigger** and **MAX Bridge Tool** load. Run **Bot → Get Info** and check that one event arrives once after a restart.
+
+On the live instance, keep workflow IDs, credentials, webhook paths and secrets unchanged. If a node disappears, check server settings, mounted volumes and package versions first. For rollback after a database migration, restore the matching pre-upgrade database, volume, key and versions together.
+
+See the [n8n 3 changes](https://docs.n8n.io/changelog/v30-breaking-changes/) and [migration report](https://docs.n8n.io/changelog/v30-migration-tool/).
+
+### RU n8n 3
+
+**Как сохранить работу MAX Bridge при переходе на n8n 3**
+
+До обновления попросите администратора открыть **Settings → Migration Report → Instance issues** в n8n 2. Сделайте резервную копию базы данных, ключа шифрования, тома и настроек сервера. Экспорт одного workflow не сохранит всё необходимое для восстановления.
+
+- **Если устанавливаете ноды через интерфейс**, используйте [пример Docker Compose выше](#standard-npm-installation). На сервере n8n, всех workers и отдельных обработчиках вебхуков проверьте обе переменные. `N8N_COMMUNITY_PACKAGES_ENABLED=true` включает пакеты сообщества. `N8N_UNVERIFIED_PACKAGES_ENABLED=true` разрешает все пакеты без верификации. Согласуйте это с администратором. Пересоздайте изменённые контейнеры, сохранив тома.
+- **Если разрешены только определённые пакеты**, можно оставить `N8N_UNVERIFIED_PACKAGES_ENABLED=false`. При включённых пакетах сообщества задайте в `N8N_COMMUNITY_PACKAGES` полный список разрешённых пакетов. Для MAX Bridge укажите имя `n8n-nodes-maxbridge`, точную версию и проверенную сумму SHA-512 именно этой версии в поле `checksum`. Только после проверки списка включите `N8N_COMMUNITY_PACKAGES_MANAGED_BY_ENV=true`. При запуске n8n удаляет из установки пакеты, которых нет в списке. Управление через интерфейс становится доступно только для чтения.
+- **Для проверки** используйте копию без активных рабочих процессов, отдельного бота и тестовый адрес вебхука. Сверьте версии на всех процессах, выполните **Bot → Get Info** и после перезапуска убедитесь, что одно событие приходит ровно один раз. Если узел пропал, проверьте настройки, тома и версии пакета до изменения workflow или подписок.
+- **Если API2 недоступен из вашей сети**, проверьте подключение на тестовом боте. Пока MAX поддерживает прежний адрес, его можно выбрать в **MAX API → API Domain → Legacy**. В режиме **Automatic** переключение происходит только при ошибке доверия к издателю сертификата. При тайм-ауте проверьте результат в MAX до повтора запроса.
+- **Для отложенных постов** отключите **Retry On Fail**, если используете **Check Scheduled Queue**. Иначе нода остановит весь набор до первого запроса, включая чтение. С **Continue On Fail** каждый элемент получит ошибку. При необходимости разделите чтение и создание постов.
+- **Версии узлов сохраняются.** Старый Trigger v1 остаётся на v1 с полем **Update Types**. Существующий Trigger v2 остаётся на v2 с полем **Events**. Кнопки одного сообщения объединяйте в одну клавиатуру с несколькими рядами.
+
 ## Installation and upgrades
 
 On a self-hosted instance that permits the package, open **Settings → Community nodes** as an owner or administrator. Install `n8n-nodes-maxbridge`. If it is already installed, use **Update** when the stable release appears. Back up the workflow first. Keep the same package name and existing credentials.
 
-- The 0.2 release line uses **MAX Bridge**, **MAX Bridge Trigger** and **MAX Bridge Tool** in the editor. The saved type identifiers `max`, `maxTrigger`, `maxTool`, credential `maxApi` and node version 1 stay the same. Existing canvas labels can stay as they are.
-- On n8n 3, [community package policy](https://docs.n8n.io/changelog/v30-breaking-changes/) affects availability. Installation from npm and verification for the n8n catalog are separate steps. Cloud availability depends on the catalog and workspace settings.
+- The 0.2 release line uses **MAX Bridge**, **MAX Bridge Trigger** and **MAX Bridge Tool** in the editor. The saved identifiers `max`, `maxTrigger`, `maxTool` and `maxApi` stay the same. Existing actions and tools keep version 1. New actions and tools use version 2. Existing canvas labels can stay as they are.
+- Changing the package version does not require upgrading node versions on the canvas. Review the attachment rules below before switching an existing action to version 2.
 - If an administrator manages packages through the environment, update the pinned version and integrity in the deployment configuration. Use the same version on the main instance and all workers. Restart them together. Do not edit a running container to override the policy.
 - Prerelease builds use the `rc` tag. Routine upgrades follow `latest`. To roll back, restore the previous package version and the workflow backup. New operations require the new version.
 
@@ -24,6 +71,8 @@ Select **API Domain** in the credentials.
 | Automatic (default) | Operations start on `https://platform-api2.max.ru`. Only a missing TLS issuer before the HTTP request allows a fallback to `https://platform-api.max.ru`. The credential test checks API2 only. |
 | API2 | Use API2 for every operation and for the credential test. |
 | Legacy | Use the previous official address for both while MAX supports it. |
+
+If your server cannot reach API2, test **API Domain → Legacy** with **Bot → Get Info** before switching an existing connection. Automatic mode does not switch on DNS failures, timeouts or HTTP errors. After a timeout, check the result in MAX before retrying a write.
 
 The [MAX API](https://dev.max.ru/docs-api) uses API2. The package supplies the verified public Russian Trusted Root CA to the n8n HTTP helper only for this endpoint. Every TLS handshake checks the certificate and hostname. No proxy service, global trust change or recurring task is required. A change of root may require a package update. The release workflow verifies the certificate before publishing.
 
@@ -46,6 +95,8 @@ For **Message → Get Many** and **Chat → Get Members**, set **Limit** to a po
 
 ### Send a message or file
 
+Use one `inline_keyboard` attachment per message. Put all rows in its `payload.buttons` array. Version 2 checks JSON keyboards before sending, editing or updating a message in a callback. Version 1 preserves its existing JSON handling.
+
 1. Set **Resource** to **Message**, **Operation** to **Send** and **Recipient Type** to **Chat** or **User**. Set the matching ID and **Text**. A missing or blank **Chat ID** or **User ID** stops that item before upload or delivery. Keep long numeric IDs as strings from the source. If a numeric ID falls outside the safe integer range, enter the original digits as text. Converting a rounded value to a string cannot restore it.
 2. Under **Attachments**, choose **Binary File**, **Image URL**, **Token**, **Sticker** or **Location**. For a binary item set **Input Binary Field** to its property, such as `data`. Set **Send As** or let the node infer the type from MIME. **File Name** overrides the original name. The default **Input Binary Field** is `data`. For a dynamic name, use an expression on an existing Binary File row. An empty expression result stops the action before upload. Check that the field exists on every input item. n8n can discard an expression that replaces the entire Attachments collection. Enable **Additional Fields → Require File** to stop before sending any text if there is no image, video, audio or file attachment. Only images support a URL alone. For video, audio and other files, use a binary field or an upload token. A keyboard, sticker or location alone will fail this check. It is off by default.
 3. For **Inline Keyboard** choose **Buttons** and set each button's row, text and type. Available types are callback, link, message, contact request, location request, copy to clipboard and mini app. **JSON** accepts a list of rows such as `[[{"type":"callback","text":"Confirm","payload":"confirm"}]]`. Use at most 30 rows, with up to seven buttons per row or three when the row contains a link, app, contact or location button.
@@ -53,7 +104,7 @@ For **Message → Get Many** and **Chat → Get Members**, set **Limit** to a po
 
 For a visible confirmation on a text-only message, choose **Message → Answer Callback**. Use `{{ $json.callback.callback_id }}` for **Callback ID**, enable **Update Message**, set **Text** to `Confirmed` and choose **Remove All** to remove the buttons. This also clears any media. Check the message ID, sender and callback payload before acting. A notification alone is temporary.
 
-A message can contain up to 12 attachments including the keyboard. Combine images and videos. A single file, audio clip or location can have a keyboard. A sticker must be sent alone. Existing **Binary Property**, **Binary Type** and **Attachments (JSON)** fields remain available. You can also pass `{{ [$json.attachment] }}` from **Upload → Upload and Return Attachment** to **Attachments (JSON)**. An explicit JSON array on an edit still replaces attachments, even when the visual editor defaults to **Keep Unchanged**. For **Edit** and **Answer Callback**, **Replace** combines the supplied JSON attachments and the visual editor entries into one replacement list. Clear the JSON field to use only the visual entries. Supply a keyboard in just one place.
+A message can contain up to 12 attachments including the keyboard. Version 2 checks the limit and supported combinations for JSON before sending. Version 1 preserves legacy JSON forwarding. MAX may reject invalid combinations. Combine images and videos. A single file, audio clip or location can have a keyboard. A sticker must be sent alone. Existing **Binary Property**, **Binary Type** and **Attachments (JSON)** fields remain available. You can also pass `{{ [$json.attachment] }}` from **Upload → Upload and Return Attachment** to **Attachments (JSON)**. **Version 1** preserves the original behavior. An explicit JSON array on an edit overrides **Keep Unchanged**. Even `[]` removes files and buttons. Omit **Attachments (JSON)** to keep them. **Version 2** accepts JSON for edits only under **Replace**. **Keep Unchanged** preserves the original attachments, including when hidden inputs contain stale JSON. Use **Remove All** to clear them. For **Edit** and **Answer Callback**, **Replace** combines the supplied JSON attachments and the visual editor entries into one replacement list. Clear the JSON field to use only the visual entries. Supply a keyboard in just one place.
 
 **File captions are optional.** In Send, Edit and Answer Callback, use `{{ $json.caption }}` in **Text**. A missing value, `null` or any other non-string leaves the caption out of the request, as in 0.1.5. To display a number such as zero, use `{{ String($json.caption ?? '') }}`.
 
@@ -91,17 +142,17 @@ When passing an uploaded image to **Send → Attachments (JSON)**, keep the enti
 
 1. Choose **POST**, set **Path** to `/scheduled-messages` and put `chat_id` in **Query**. Set `text` and a future `scheduled_at` in Unix milliseconds in **Body**. **Idempotency Key** accepts a UUID v4. Generate and save one per logical post before the call and reuse it only for retries of the same request. Leaving it blank sends no key. A retry can create a duplicate even with the same key. After an uncertain result, check the queue with **GET** before retrying. If the post is present, use its current ID and skip the retry.
 
-   **Check Scheduled Queue** is off by default. If a row uses this guard with Retry On Fail, the batch stops before the first write. For a chat or channel where the bot has admin access, enable it with a single `chat_id` in Query or in the path (for example, `/scheduled-messages/?chat_id=-42`) and a future `scheduled_at` in milliseconds. Turn off n8n **Retry On Fail**. Before writing, the node reads up to 100 entries and stops on a full or malformed queue or if another post uses that timestamp, even with different text. A protected item also checks the key and time slot against earlier scheduled attempts in this execution, even if their own check was off. This is a separate read and write. Serialize writers for the same channel and check MAX after a timeout. A post already delivered or removed will no longer appear in the queue.
+   **Check Scheduled Queue** is off by default. If any scheduled post uses this guard with **Retry On Fail**, the entire batch stops before the first request, including reads. With **Continue On Fail**, each row returns an error. Split unrelated reads into a separate node if they need to run independently. For a chat or channel where the bot has admin access, enable it with a single `chat_id` in Query or in the path (for example, `/scheduled-messages/?chat_id=-42`) and a future `scheduled_at` in milliseconds. Turn off n8n **Retry On Fail**. Before writing, the node reads up to 100 entries and stops on a full or malformed queue or if another post uses that timestamp, even with different text. A protected item also checks the key and time slot against earlier scheduled attempts in this execution, even if their own check was off. This is a separate read and write. Serialize writers for the same channel and check MAX after a timeout. A post already delivered or removed will no longer appear in the queue.
 2. Use the returned `message.body.mid` as `message_id` in **Query** for **PUT** on the same path. Changing the time changes the ID. Read the new `body.mid` from the edit response. With **Return Full Response** enabled, start inside the HTTP response body.
 3. For **DELETE**, pass the latest `message_id`. Confirm the result with **GET** and the channel's `chat_id`. After publication the delivered post has its own ID. See [MAX scheduled posts](https://dev.max.ru/docs-api/use-cases/scheduled-messages/) and [the POST contract](https://dev.max.ru/docs-api/methods/POST/scheduled-messages/).
 
 ## MAX Bridge Trigger
 
-Use an externally reachable HTTPS webhook URL. Choose **Test this trigger** for a test URL or publish the workflow for the production URL. The trigger registers its own URL, checks `X-Max-Bot-Api-Secret`, and removes its subscription on deactivation. It preserves the event body and adds `updateType`.
+Use a public [HTTPS webhook on port 443](https://dev.max.ru/docs-api/methods/POST/subscriptions). Omit the port number from the URL. Choose **Test this trigger** for a test URL or publish the workflow for the production URL. The trigger registers its own URL, checks `X-Max-Bot-Api-Secret`, and removes its subscription on deactivation. It preserves the event body and adds `updateType`.
 
 Leave **Webhook Path** empty to preserve the generated path, including the existing webhook ID. Set it to a unique value such as `max/orders-1` for a production path of `/webhook/max/orders-1` and a test path of `/webhook-test/max/orders-1` with standard n8n prefixes. Enter only the path after the prefix. Use ASCII letters, digits, hyphens and underscores, with optional slashes between segments. n8n controls the host and prefix. Check the URL shown in the editor and publish the workflow after a change. Test and production subscriptions have separate state.
 
-Existing triggers keep node version 1 with **Update Types** and **Webhook Secret**. Version 1 also supports the optional **Webhook Path** field added after 0.1.5. Keep the original node and its webhook ID when updating the package. New triggers use node version 2 with **Events** and **Additional Fields** for **Webhook Path** and **Webhook Secret**. Replacing the node or changing its version manually can reset saved settings.
+Existing triggers keep their saved version. A version 2 trigger created in 0.2.0 keeps **Events** and **Additional Fields**. A version 1 trigger keeps **Update Types** and **Webhook Secret**. Version 1 also supports the optional **Webhook Path** field added after 0.1.5. Keep the original node and its webhook ID when updating the package. New triggers use node version 2 with **Events** and **Additional Fields** for **Webhook Path** and **Webhook Secret**. Replacing the node or changing its version manually can reset saved settings.
 
 Leave **Events** (**Update Types** in version 1) empty for all events, or select from these 23 filters.
 
@@ -134,13 +185,17 @@ If activation fails or times out, inspect subscriptions in MAX before retrying. 
 
 Connect this tool to an **AI Agent**. Set the resource, action and recipient in the tool configuration. Start with a read-only action. Keep sensitive operations such as removing a member or changing the bot menu under explicit human control. The trigger is available as a workflow entry point only.
 
-For **Bot → Get Info** and **Chat → Get**, **Get Members**, **Get Administrators** or **Get Bot Membership**, choose **Output** in the tool.
+For **Bot → Get Info** and **Chat → Get**, **Update**, **Get Members**, **Get Administrators** or **Get Bot Membership**, choose **Output** in the tool.
 
 - **Simplified** returns common fields.
 - **Raw** keeps all fields returned by MAX.
 - **Selected Fields** includes only **Fields to Include** plus the chat or user ID when available. An empty selection returns only the ID. Selecting a nested field includes its contents.
 
-Existing tools retain their saved **Simplify** setting. The regular action node still uses the **Simplify** switch.
+**Chat → Update** returns the full chat by default. On action version 2, enable **Simplify** or choose a smaller **Output** to limit it. Existing tools retain their saved **Simplify** setting. The regular action node still uses the **Simplify** switch.
+
+### Example workflow for a test chat
+
+Connect **MAX Bridge Trigger** through a **Filter** to **MAX Bridge**. Choose **Message Created** and allow only the test chat ID and a known human sender ID through the filter. Choose **Message → Send** with **Chat** as the recipient. Set **Chat ID** to `{{ $json.message.recipient.chat_id }}` and **Text** to `Received`. Confirm that bot messages do not pass the filter. Send a message from a second account and check for exactly one reply.
 
 ## Troubleshooting
 
@@ -175,7 +230,7 @@ The implementation uses TypeScript, n8n HTTP helpers and zero runtime dependenci
 
 ## License
 
-MIT. The [license](https://github.com/maxshafransky-a11y/n8n-nodes-maxbridge/blob/main/LICENSE) includes the MIT notice for portions adapted from [Wildbots 0.1.6](https://github.com/hubris-pro/n8n-nodes-max-messenger/tree/3362ab9110f80086f2f7f6e28c77b021bbfc0ce2).
+[MIT license and notices](https://github.com/maxshafransky-a11y/n8n-nodes-maxbridge/blob/main/LICENSE).
 
 ### Reactivating a webhook
 

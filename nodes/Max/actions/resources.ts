@@ -52,10 +52,11 @@ export async function executeAdditionalResource(
 			};
 			const fields =
 				resource === 'bot' && operation === 'getInfo' ? botOutput :
-				resource === 'chat' && operation === 'get' ? chatOutput :
+				resource === 'chat' && (operation === 'get' ||
+					(operation === 'update' && getMaxNode(ctx).typeVersion >= 2)) ? chatOutput :
 				resource === 'chat' && ['getMembership', 'getMembers', 'getAdmins'].includes(operation)
 					? memberOutput : undefined;
-			const mode = fields && param('simplify', true);
+			const mode = fields && param('simplify', operation !== 'update');
 			let included = fields && mode ? fields.simple : undefined;
 			if (fields && mode === 'selectedFields' && getMaxNode(ctx).type?.endsWith('Tool')) {
 				const selected = param('selectedFields', []);
@@ -295,7 +296,8 @@ export async function executeAdditionalResource(
 				results.push({ json: { error: extractMaxErrorMessage(error) }, pairedItem: { item: i } });
 				continue;
 			}
-			throw error instanceof NodeOperationError ? error : toMaxNodeApiError(getMaxNode(ctx), error);
+			if (error instanceof NodeOperationError) error.context.itemIndex = i;
+			throw error instanceof NodeOperationError ? error : toMaxNodeApiError(getMaxNode(ctx), error, i);
 		}
 	}
 	return results;

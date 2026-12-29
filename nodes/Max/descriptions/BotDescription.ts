@@ -35,7 +35,7 @@ export const botFields: INodeProperties[] = [
 		placeholder: 'Add Command',
 		default: {},
 		description: 'Up to 32 commands. Clearing the menu requires a separate confirmation.',
-		hint: 'Add a row per command. Use expressions inside Name or Description.',
+		hint: 'Add a row per command. Use expressions inside <b>Name</b> or <b>Description</b>.',
 		displayOptions: show('bot', ['setCommands']),
 		options: [
 			{
@@ -67,7 +67,7 @@ export const botFields: INodeProperties[] = [
 		type: 'boolean',
 		default: false,
 		noDataExpression: true,
-		description: 'Whether to remove every command from the bot menu. Leave Commands empty to confirm removal.',
+		description: 'Whether to remove every command from the bot menu. Leave <b>Commands</b> empty to confirm removal.',
 		displayOptions: show('bot', ['setCommands']),
 	},
 ];

@@ -2,7 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.2.0] - Unreleased
+## [0.2.1] - Unreleased
+
+- Add an English and Russian n8n 3 migration notice to actions, tools and triggers. Document standard and checksum-pinned installs.
+- Reject multiple JSON keyboards before sending in action version 2. Keep version 1 requests unchanged.
+- Report invalid JSON against the actual workflow node and item.
+- Keep existing actions and tools on node version 1. On new version 2 actions, edit attachments only with Replace or Remove All. Check recipient IDs and Raw API paths before sending.
+- New version 2 actions check attachment groups and the 12-item limit for JSON input. Version 1 keeps its earlier JSON behavior.
+- Add optional Chat Update output controls in action version 2. Keep full responses by default.
+- Improve operation descriptions, ID and upload errors, authentication guidance and input item tracking. Keep existing trigger fields and subscriptions.
+
+## [0.2.0] - 2026-12-27
 
 ### Added
 

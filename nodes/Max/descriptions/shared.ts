@@ -1,5 +1,15 @@
 import type { IDisplayOptions, INodeProperties } from 'n8n-workflow';
 
+export const migrationNotice: INodeProperties = {
+	displayName:
+		'n8n 3 · Server / Сервер · Docs → GitHub README. ' +
+		'Allow all unverified packages / Разрешают все непроверенные пакеты · ' +
+		'N8N_COMMUNITY_PACKAGES_ENABLED=true N8N_UNVERIFIED_PACKAGES_ENABLED=true',
+	name: 'migrationNotice',
+	type: 'notice',
+	default: '',
+};
+
 export type Show = NonNullable<IDisplayOptions['show']>;
 
 export function show(resource: string, operations: string[], extra: Show = {}): IDisplayOptions {
@@ -16,7 +26,7 @@ export function chatIdField(displayOptions: IDisplayOptions, description?: strin
 		placeholder: 'e.g. -71234567890123',
 		description:
 			description ??
-			'ID of the chat, channel or dialog. In a workflow started by the MAX Trigger use <code>{{ $json.message.recipient.chat_id }}</code>.',
+			'ID of the chat, channel or dialog. In a workflow started by the MAX Bridge Trigger use <code>{{ $json.message.recipient.chat_id }}</code>.',
 		displayOptions,
 	};
 }

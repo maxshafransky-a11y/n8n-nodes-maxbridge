@@ -76,6 +76,8 @@ export const executeRawApiResource = async (
 		try {
 			const method = context.getNodeParameter('httpMethod', itemIndex) as IHttpRequestMethods;
 			const path = context.getNodeParameter('path', itemIndex) as string;
+			if (getMaxNode(context).typeVersion >= 2 && (typeof path !== 'string' || !path.trim()))
+				throw new NodeOperationError(getMaxNode(context), 'Path is required.', { itemIndex });
 			const returnFullResponse = context.getNodeParameter('returnFullResponse', itemIndex, false) as boolean;
 			const query = asQueryObject(
 				parseMaxJsonParameter(
@@ -154,7 +156,10 @@ export const executeRawApiResource = async (
 				continue;
 			}
 
-			throw error instanceof NodeOperationError ? error : toMaxNodeApiError(getMaxNode(context), error);
+			if (error instanceof NodeOperationError && error.node === getMaxNode({}))
+				throw new NodeOperationError(getMaxNode(context), error.message, { itemIndex });
+			if (error instanceof NodeOperationError) error.context.itemIndex = itemIndex;
+			throw error instanceof NodeOperationError ? error : toMaxNodeApiError(getMaxNode(context), error, itemIndex);
 		}
 	}
 

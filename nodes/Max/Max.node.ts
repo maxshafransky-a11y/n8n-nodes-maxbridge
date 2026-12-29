@@ -9,6 +9,7 @@ import { executeMessageResource } from './actions/message';
 import { getMaxNode } from './maxNodeContext';
 import { executeRawApiResource } from './actions/rawApi';
 import { executeUploadResource } from './actions/upload';
+import { migrationNotice } from './descriptions/shared';
 import { messageDescription } from './descriptions/MessageDescription';
 import { rawApiDescription } from './descriptions/RawApiDescription';
 import { uploadDescription } from './descriptions/UploadDescription';
@@ -18,12 +19,14 @@ export class Max implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'MAX Bridge',
 		name: 'max',
+		documentationUrl: 'https://github.com/maxshafransky-a11y/n8n-nodes-maxbridge#readme',
 		icon: {
 			light: 'file:../../icons/max.svg',
 			dark: 'file:../../icons/max.dark.svg',
 		},
 		group: ['transform'],
-		version: 1,
+		version: [1, 2],
+		defaultVersion: 2,
 		usableAsTool: {
 			replacements: {
 				description: 'Use the MAX Bot API from an AI Agent tool connection',
@@ -44,6 +47,7 @@ export class Max implements INodeType {
 			},
 		],
 		properties: [
+			migrationNotice,
 			{
 				displayName: 'Resource',
 				name: 'resource',
