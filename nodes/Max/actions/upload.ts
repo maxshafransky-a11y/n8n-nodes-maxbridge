@@ -1,4 +1,5 @@
 import type { IDataObject, IExecuteFunctions, INodeExecutionData } from 'n8n-workflow';
+import { NodeOperationError } from 'n8n-workflow';
 
 import { extractMaxErrorMessage, toMaxNodeApiError } from '../errors/maxApiError';
 import { getMaxNode } from '../maxNodeContext';
@@ -81,15 +82,11 @@ export const executeUploadResource = async (
 	for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
 		try {
 			const operation = context.getNodeParameter('operation', itemIndex) as string;
-			const attachmentType = context.getNodeParameter('attachmentType', itemIndex) as
-				| 'audio'
-				| 'file'
-				| 'image'
-				| 'video';
 			let response: unknown;
 
 			switch (operation) {
 				case 'getUploadUrl': {
+					const attachmentType = context.getNodeParameter('attachmentType', itemIndex) as MaxUploadType;
 					response = await maxApiRequest(context, credentials, 'POST', '/uploads', {
 						query: buildMaxUploadRequestQuery(attachmentType),
 					});
@@ -98,6 +95,8 @@ export const executeUploadResource = async (
 				case 'uploadBinary': {
 					const binaryProperty = context.getNodeParameter('binaryProperty', itemIndex) as string;
 					const uploadUrl = context.getNodeParameter('uploadUrl', itemIndex) as string;
+					if (typeof uploadUrl !== 'string' || !uploadUrl.trim())
+						throw new NodeOperationError(getMaxNode(context), 'Upload URL is required.', { itemIndex });
 					const binaryData = context.helpers.assertBinaryData(itemIndex, binaryProperty);
 					const buffer = await context.helpers.getBinaryDataBuffer(itemIndex, binaryProperty);
 					response = await maxUploadBinaryRequest(
@@ -113,6 +112,7 @@ export const executeUploadResource = async (
 					break;
 				}
 				case 'uploadAndReturnAttachment': {
+					const attachmentType = context.getNodeParameter('attachmentType', itemIndex) as MaxUploadType;
 					const binaryProperty = context.getNodeParameter('binaryProperty', itemIndex) as string;
 					response = await uploadAttachment(context, credentials, itemIndex, attachmentType, binaryProperty);
 					break;
@@ -133,7 +133,8 @@ export const executeUploadResource = async (
 				continue;
 			}
 
-			throw toMaxNodeApiError(getMaxNode(context), error);
+			if (error instanceof NodeOperationError) error.context.itemIndex = itemIndex;
+			throw error instanceof NodeOperationError ? error : toMaxNodeApiError(getMaxNode(context), error, itemIndex);
 		}
 	}
 

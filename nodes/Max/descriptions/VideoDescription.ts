@@ -12,7 +12,7 @@ export const videoOperations: INodeProperties = {
 			name: 'Get',
 			value: 'get',
 			description: 'Get playback URLs, size and duration of a video attachment',
-			action: 'Get a video',
+			action: 'Get video',
 		},
 	],
 	default: 'get',

@@ -5,7 +5,6 @@ import type { IDataObject, IHttpRequestOptions, INode } from 'n8n-workflow';
 
 export type MaxUploadType = 'image' | 'video' | 'audio' | 'file';
 
-// MIME detection and file name limits adapted from Wildbots (MIT).
 /** At least 5 minutes, plus 1 second per megabyte for large files. */
 export function uploadTimeoutMs(size: number): number {
 	return Math.max(300_000, Math.ceil(size / 1000));

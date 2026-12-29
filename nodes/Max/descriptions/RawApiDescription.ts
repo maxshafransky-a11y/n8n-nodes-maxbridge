@@ -14,7 +14,7 @@ export const rawApiDescription: INodeProperties[] = [
 				resource: ['rawApi'],
 			},
 		},
-		options: [{ name: 'Call Endpoint', value: 'call', action: 'Call a raw API endpoint' }],
+		options: [{ name: 'Call Endpoint', value: 'call', description: 'Call a MAX API endpoint', action: 'Call raw API endpoint' }],
 		default: 'call',
 	},
 	{
@@ -40,7 +40,7 @@ export const rawApiDescription: INodeProperties[] = [
 		name: 'path',
 		type: 'string',
 		default: '',
-		placeholder: '/messages',
+		placeholder: 'e.g. /messages',
 		displayOptions: {
 			show: {
 				resource: ['rawApi'],
@@ -100,7 +100,7 @@ export const rawApiDescription: INodeProperties[] = [
 			},
 		},
 		description:
-			'Whether to stop if the chat already has a post at this time or its queue cannot be checked. Requires admin access, one chat_id in Query or the path and Retry On Fail off. Run one writer per chat.',
+			'Whether to stop if the chat already has a post at this time or its queue cannot be checked. Requires admin access, one chat_id in <b>Query</b> or the path and <b>Retry On Fail</b> off. Run one writer per chat.',
 	},
 	{
 		displayName: 'Return Full Response',

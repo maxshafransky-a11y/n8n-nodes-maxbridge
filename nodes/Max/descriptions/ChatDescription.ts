@@ -9,7 +9,7 @@ export const chatOperations: INodeProperties = {
 	noDataExpression: true,
 	displayOptions: { show: { resource: ['chat'] } },
 	options: [
-		{ name: 'Get', value: 'get', description: 'Get information about a chat', action: 'Get a chat' },
+		{ name: 'Get', value: 'get', description: 'Get information about a chat', action: 'Get chat' },
 		{
 			name: 'Get Administrators',
 			value: 'getAdmins',
@@ -20,7 +20,7 @@ export const chatOperations: INodeProperties = {
 			name: 'Get Bot Membership',
 			value: 'getMembership',
 			description: 'Get the bot’s own membership and permissions in a chat',
-			action: 'Get bot membership in a chat',
+			action: 'Get bot membership in chat',
 		},
 		{
 			name: 'Get Members',
@@ -32,33 +32,33 @@ export const chatOperations: INodeProperties = {
 			name: 'Get Pinned Message',
 			value: 'getPinned',
 			description: 'Get the pinned message of a chat',
-			action: 'Get the pinned message',
+			action: 'Get pinned message',
 		},
-		{ name: 'Leave', value: 'leave', description: 'Make the bot leave a chat', action: 'Leave a chat' },
-		{ name: 'Pin Message', value: 'pin', description: 'Pin a message in a chat', action: 'Pin a message' },
+		{ name: 'Leave', value: 'leave', description: 'Make the bot leave a chat', action: 'Leave chat' },
+		{ name: 'Pin Message', value: 'pin', description: 'Pin a message in a chat', action: 'Pin message' },
 		{
 			name: 'Remove Member',
 			value: 'removeMember',
 			description: 'Remove a user from a chat',
-			action: 'Remove a chat member',
+			action: 'Remove chat member',
 		},
 		{
 			name: 'Send Action',
 			value: 'sendAction',
 			description: 'Show "typing…" or "sending a file…" in a chat',
-			action: 'Send a chat action',
+			action: 'Send chat action',
 		},
 		{
 			name: 'Unpin Message',
 			value: 'unpin',
 			description: 'Unpin the pinned message',
-			action: 'Unpin a message',
+			action: 'Unpin message',
 		},
 		{
 			name: 'Update',
 			value: 'update',
 			description: 'Change the title or description of a chat',
-			action: 'Update a chat',
+			action: 'Update chat',
 		},
 	],
 	default: 'get',
@@ -82,6 +82,11 @@ export const chatFields: INodeProperties[] = [
 	chatIdField(show('chat', allChatOperations)),
 
 	...outputFields('chat', ['get'], chatOutput),
+	...outputFields('chat', ['update'], chatOutput).map(field => ({
+		...field,
+		default: field.name === 'simplify' ? false : field.default,
+		displayOptions: { show: { ...field.displayOptions?.show, '@version': [2] } },
+	})),
 	...outputFields('chat', ['getMembers', 'getAdmins', 'getMembership'], memberOutput),
 
 	// Update

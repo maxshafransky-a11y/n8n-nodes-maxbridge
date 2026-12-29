@@ -1,4 +1,3 @@
-// Keyboard builder adapted from Wildbots (MIT).
 import type { IDataObject } from 'n8n-workflow';
 
 export const BUTTON_TYPES = [

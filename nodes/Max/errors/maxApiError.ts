@@ -163,8 +163,11 @@ export const toMaxApiErrorResponse = (error: unknown): JsonObject => {
 // The same failure can cross the transport, attachment retry and action boundaries.
 const localErrors = new WeakSet<NodeApiError>();
 
-export const toMaxNodeApiError = (node: INode, error: unknown): NodeApiError => {
-	if (error instanceof NodeApiError && localErrors.has(error)) return error;
+export const toMaxNodeApiError = (node: INode, error: unknown, itemIndex?: number): NodeApiError => {
+	if (error instanceof NodeApiError && localErrors.has(error)) {
+		if (itemIndex !== undefined) error.context.itemIndex = itemIndex;
+		return error;
+	}
 	const root = asRecord(error);
 	const records = [error, root?.cause, root?.errorResponse].flatMap(getNestedErrorRecords);
 	const status = records.flatMap(r => [r.httpCode, r.statusCode, r.status])
@@ -187,7 +190,9 @@ export const toMaxNodeApiError = (node: INode, error: unknown): NodeApiError => 
 		const summary = httpCode === '403' ? 'Forbidden' :
 			httpCode ? `MAX request failed (HTTP ${httpCode}).` : 'MAX request failed.';
 		const message = hint ? `${summary} ${hint}.` : summary;
-		safe = new NodeApiError(node, code ? { message, code } : { message }, { message, httpCode });
+		const description = httpCode === '401' ? 'Check your connection credentials.' :
+			httpCode === '403' ? 'Check your connection and bot permissions.' : undefined;
+		safe = new NodeApiError(node, code ? { message, code } : { message }, { message, description, httpCode });
 	} else {
 		const details = getMaxApiErrorDetails(error);
 		safe = new NodeApiError(node, toMaxApiErrorResponse(error), {
@@ -195,6 +200,7 @@ export const toMaxNodeApiError = (node: INode, error: unknown): NodeApiError => 
 			httpCode: details.httpCode,
 		});
 	}
+	if (itemIndex !== undefined) safe.context.itemIndex = itemIndex;
 	localErrors.add(safe);
 	return safe;
 };

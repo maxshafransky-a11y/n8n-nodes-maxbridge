@@ -12,7 +12,13 @@ assert.ok(pkg.author.name && pkg.author.email);
 assert.equal(pkg.overrides, undefined);
 assert.deepEqual(Object.keys(pkg.dependencies ?? {}), []);
 assert.ok(!pkg.files.includes('dist'));
-for (const name of ['LICENSE', 'LICENSE.md']) assert.match(file(name, 'utf8'), /Copyright 2026 Wildbots/);
+// Pin the upstream copyright and complete MIT terms, including the attribution.
+for (const name of ['LICENSE', 'LICENSE.md']) {
+  const text = file(name, 'utf8').replaceAll('\r', '');
+  const notice = text.slice(text.indexOf('Copyright 2026'));
+  assert.equal(require('node:crypto').createHash('sha256').update(notice).digest('hex'),
+    'f1c8a53d2cce89956578abe8fa61e3683d155e0a81e36913818b58b47d52c547');
+}
 const release = file('.github/workflows/release.yml', 'utf8').replaceAll('\r', '');
 const ci = file('.github/workflows/ci.yml', 'utf8').replaceAll('\r', '');
 assert.match(release, /workflow_dispatch:/);

@@ -103,9 +103,9 @@ export const buildMaxSendMessageQuery = (
 };
 
 export const parseMessageLink = (value: unknown): IDataObject | undefined => {
-	const link = parseMaxJsonParameter(value, 'Link');
+	const link = parseMaxJsonParameter(value, 'Link (JSON)');
 	if (link === undefined) return undefined;
-	const data = asDataObject(link, 'Link');
+	const data = asDataObject(link, 'Link (JSON)');
 	return Object.keys(data).length ? data : undefined;
 };
 
@@ -124,9 +124,9 @@ export const buildMaxMessageBody = ({
 		body.text = normalizedText;
 	}
 
-	const parsedAttachments = parseMaxJsonParameter(attachments, 'Attachments');
+	const parsedAttachments = parseMaxJsonParameter(attachments, 'Attachments (JSON)');
 	if (parsedAttachments !== undefined) {
-		body.attachments = asDataObjectArray(parsedAttachments, 'Attachments');
+		body.attachments = asDataObjectArray(parsedAttachments, 'Attachments (JSON)');
 	}
 
 	const parsedLink = parseMessageLink(link);

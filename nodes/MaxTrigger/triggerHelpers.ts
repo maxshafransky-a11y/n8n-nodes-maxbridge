@@ -1,7 +1,6 @@
 import { timingSafeEqual } from 'crypto';
 import type { IDataObject } from 'n8n-workflow';
 
-// Event list and subscription comparison adapted from Wildbots (MIT).
 export const UPDATE_TYPES = [
 	{
 		name: 'Bot Added to Chat',

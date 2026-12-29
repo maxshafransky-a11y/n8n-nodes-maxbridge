@@ -1,4 +1,3 @@
-// Media input forms and source mapping adapted from Wildbots (MIT).
 import type { IDataObject, IExecuteFunctions } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 import { getMaxNode } from '../maxNodeContext';
@@ -54,9 +53,22 @@ export async function messageAttachments(
 		});
 		existing[index] = { ...entry, payload: { ...(entry.payload as IDataObject), buttons } };
 	}
-	if (mode === 'keep') {
-		if (existing.length > 1 && existing.some((entry) => entry.type === 'sticker'))
+	const strictJson = getMaxNode(ctx).typeVersion >= 2;
+	const validateCount = (count: number) => {
+		if (count > 12) fail('Maximum 12 attachments per message including the keyboard.');
+	};
+	const validateGroup = (allTypes: unknown[], hasVisualInputs = false) => {
+		if (allTypes.length > 1 && allTypes.includes('sticker'))
 			fail('A sticker must be the only attachment.');
+		const types = allTypes.filter((type) => type !== 'inline_keyboard');
+		if (strictJson && allTypes.length - types.length > 1)
+			fail('Use only one inline keyboard per message. Combine all button rows in one inline_keyboard attachment.');
+		if ((strictJson || hasVisualInputs) && types.length > 1 && types.some((type) => type !== 'image' && type !== 'video'))
+			fail('Only images and videos can be grouped. Send files, audio, locations and stickers separately.');
+	};
+	if (mode === 'keep') {
+		if (strictJson) validateCount(existing.length);
+		validateGroup(existing.map((entry) => entry.type));
 		return { media: existing };
 	}
 	const keyboard = keyboardFromParams(ctx, itemIndex);
@@ -69,8 +81,7 @@ export async function messageAttachments(
 			mediaType: (fields.binaryType ?? 'file') as UploadType,
 		});
 	const count = existing.length + inputs.length;
-	if (count + (keyboard && !split ? 1 : 0) > 12)
-		fail('Maximum 12 attachments per message including the keyboard.');
+	validateCount(count + (keyboard && !split ? 1 : 0));
 	if (editing && !count && !keyboard) fail('Add attachments or a keyboard, or choose Remove All.');
 	if (keyboard && existing.some((entry) => entry.type === 'inline_keyboard'))
 		fail('Choose one inline keyboard per message.');
@@ -160,11 +171,7 @@ export async function messageAttachments(
 		...prepared.map((p) => ('value' in p ? p.value.type : p.type)),
 		...(keyboard && !split ? ['inline_keyboard'] : []),
 	];
-	if (allTypes.length > 1 && allTypes.includes('sticker'))
-		fail('A sticker must be the only attachment.');
-	const types = allTypes.filter((t) => t !== 'inline_keyboard');
-	if (inputs.length && types.length > 1 && types.some((t) => t !== 'image' && t !== 'video'))
-		fail('Only images and videos can be grouped. Send files, audio, locations and stickers separately.');
+	validateGroup(allTypes, inputs.length > 0);
 	const media = existing;
 	for (const p of prepared) {
 		if ('value' in p) media.push(p.value);

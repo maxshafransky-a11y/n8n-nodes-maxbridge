@@ -12,7 +12,9 @@ function node(version: number, parameters: any) {
 
 function resolved(version: number, parameters: any) {
 	const n = node(version, parameters);
-	return NodeHelpers.getNodeParameters(description.properties, parameters, true, false, n, description);
+	const { migrationNotice, ...fields } = NodeHelpers.getNodeParameters(description.properties, parameters, true, false, n, description);
+	assert.equal(migrationNotice, '');
+	return fields;
 }
 
 function url(version: number, parameters: any, testMode = false) {
@@ -45,6 +47,11 @@ test('n8n preserves old workflow fields and exposes the version 2 layout', () =>
 	const events = description.properties.find((p: any) => p.name === 'events');
 	const additional = description.properties.find((p: any) => p.name === 'additionalFields');
 	assert.equal(events.options.length, 23);
+	for (const field of [oldEvents, events]) {
+		assert.notEqual(field.required, true);
+		assert.deepEqual(field.default, []);
+		assert.match(field.description, /empty.*all events/i);
+	}
 	assert.deepEqual(events.options, oldEvents.options);
 	assert.equal(additional.options.find((p: any) => p.name === 'webhookPath').noDataExpression, true);
 	assert.equal(additional.options.find((p: any) => p.name === 'webhookSecret').typeOptions.password, true);

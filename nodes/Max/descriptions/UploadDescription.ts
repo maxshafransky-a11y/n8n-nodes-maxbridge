@@ -12,9 +12,9 @@ export const uploadDescription: INodeProperties[] = [
 			},
 		},
 		options: [
-			{ name: 'Get Upload URL', value: 'getUploadUrl', action: 'Get an upload URL' },
-			{ name: 'Upload and Return Attachment', value: 'uploadAndReturnAttachment', action: 'Upload and return an attachment' },
-			{ name: 'Upload Binary', value: 'uploadBinary', action: 'Upload binary data' },
+			{ name: 'Get Upload URL', value: 'getUploadUrl', description: 'Get a URL for uploading an attachment', action: 'Get upload URL' },
+			{ name: 'Upload and Return Attachment', value: 'uploadAndReturnAttachment', description: 'Upload binary data and return an attachment', action: 'Upload and return attachment' },
+			{ name: 'Upload Binary', value: 'uploadBinary', description: 'Upload binary data to a previously obtained URL', action: 'Upload binary data' },
 		],
 		default: 'getUploadUrl',
 	},
@@ -25,6 +25,27 @@ export const uploadDescription: INodeProperties[] = [
 		displayOptions: {
 			show: {
 				resource: ['upload'],
+				'@version': [1],
+			},
+		},
+		options: [
+			{ name: 'Audio', value: 'audio' },
+			{ name: 'File', value: 'file' },
+			{ name: 'Image', value: 'image' },
+			{ name: 'Video', value: 'video' },
+		],
+		default: 'file',
+		description: 'Upload type expected by MAX',
+	},
+	{
+		displayName: 'Attachment Type',
+		name: 'attachmentType',
+		type: 'options',
+		displayOptions: {
+			show: {
+				resource: ['upload'],
+				operation: ['getUploadUrl', 'uploadAndReturnAttachment'],
+				'@version': [2],
 			},
 		},
 		options: [

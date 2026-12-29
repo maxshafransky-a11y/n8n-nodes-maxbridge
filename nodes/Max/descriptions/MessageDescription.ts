@@ -11,9 +11,24 @@ const replaceOnAnswer = { show: { ...answer.show, attachmentsMode: ['replace'] }
 const sendAttachments = attachmentsField(send);
 const sendAttachmentFields = (sendAttachments.options as Array<{ values: INodeProperties[] }>)[0].values;
 const sendBinaryField = sendAttachmentFields.find((field) => field.name === 'binaryPropertyName');
-if (sendBinaryField) sendBinaryField.hint = 'Enter the binary field name. Put expressions inside Input Binary Field, not on the whole Attachments collection.';
+if (sendBinaryField) sendBinaryField.hint = 'Enter the binary field name. Put expressions in <b>Input Binary Field</b> within <b>Attachments</b>.';
 
 // n8n evaluates hide conditions independently. A stored callback flag must not hide Send or Edit fields.
+function additionalMessageFields(field: INodeProperties): INodeProperties[] {
+	// Leave saved v1 JSON visible. New edits only accept a replacement under Replace.
+	const options = field.options as INodeProperties[];
+	const editOptions = options.map((option) => option.name === 'attachmentsJson'
+		? { ...option, displayOptions: { show: { '/attachmentsMode': ['replace'] } } }
+		: option);
+	return [
+		{ ...field, displayOptions: send },
+		...[edit, answer].flatMap(({ show }) => [
+			{ ...field, displayOptions: { show: { ...show, '@version': [1] } } },
+			{ ...field, options: editOptions, displayOptions: { show: { ...show, '@version': [2] } } },
+		]),
+	];
+}
+
 function messageFields(field: INodeProperties): INodeProperties[] {
 	return [
 		{ ...field, displayOptions: { show: { resource: ['message'], operation: ['send', 'edit'] } } },
@@ -33,12 +48,12 @@ export const messageDescription: INodeProperties[] = [
 			},
 		},
 		options: [
-			{ name: 'Answer Callback', value: 'answerCallback', action: 'Answer a message callback' },
-			{ name: 'Delete', value: 'delete', action: 'Delete a message' },
-			{ name: 'Edit', value: 'edit', action: 'Edit a message' },
-			{ name: 'Get', value: 'get', action: 'Get a message' },
-			{ name: 'Get Many', value: 'getAll', action: 'Get many messages' },
-			{ name: 'Send', value: 'send', action: 'Send a message' },
+			{ name: 'Answer Callback', value: 'answerCallback', description: 'Answer a callback and optionally update the message', action: 'Answer message callback' },
+			{ name: 'Delete', value: 'delete', description: 'Delete a message by ID', action: 'Delete message' },
+			{ name: 'Edit', value: 'edit', description: 'Edit a message by ID', action: 'Edit message' },
+			{ name: 'Get', value: 'get', description: 'Get a message by ID', action: 'Get message' },
+			{ name: 'Get Many', value: 'getAll', description: 'Get messages from a chat', action: 'Get many messages' },
+			{ name: 'Send', value: 'send', description: 'Send a message to a chat or user', action: 'Send message' },
 		],
 		default: 'send',
 	},
@@ -124,7 +139,7 @@ export const messageDescription: INodeProperties[] = [
 				operation: ['answerCallback'],
 			},
 		},
-		description: 'Temporary notification. To show a lasting confirmation, enable Update Message and set Text.',
+		description: 'Temporary notification. To show a lasting confirmation, enable <b>Update Message</b> and set <b>Text</b>.',
 	},
 	{
 		displayName: 'Update Message',
@@ -132,7 +147,7 @@ export const messageDescription: INodeProperties[] = [
 		type: 'boolean',
 		default: true,
 		displayOptions: { show: { resource: ['message'], operation: ['answerCallback'] } },
-		description: 'Whether to change the original message. Set Text to confirm the action and choose Remove All to clear the buttons and other attachments.',
+		description: 'Whether to change the original message. Set <b>Text</b> to confirm the action and choose <b>Remove All</b> to clear the buttons and other attachments.',
 	},
 	...messageFields({
 		displayName: 'Text',
@@ -142,7 +157,7 @@ export const messageDescription: INodeProperties[] = [
 			rows: 4,
 		},
 		default: '',
-		hint: 'File captions are optional. Over 4000 characters in Send? Enable Additional Fields → Split Long Text.',
+		hint: 'File captions are optional. Over 4000 characters in Send? Enable <b>Additional Fields</b> → <b>Split Long Text</b>.',
 		description: 'Only strings are sent as text. Send keeps the original format in one message by default. Split parts use plain text.',
 	}),
 	...messageFields({
@@ -165,7 +180,7 @@ export const messageDescription: INodeProperties[] = [
 	attachmentsModeField(answer),
 	attachmentsField(replaceOnAnswer),
 	...keyboardFields(replaceOnAnswer),
-	...messageFields({
+	...additionalMessageFields({
 		displayName: 'Additional Fields',
 		name: 'additionalFields',
 		type: 'collection',
@@ -198,7 +213,7 @@ export const messageDescription: INodeProperties[] = [
 				name: 'attachmentsJson',
 				type: 'json',
 				default: '[]',
-				description: 'Attachments array ready for MAX NewMessageBody',
+				description: 'MAX attachment array. In version 1, explicit JSON overrides Keep Unchanged and [] removes all attachments and buttons.',
 			},
 			{
 				displayName: 'Binary Property',

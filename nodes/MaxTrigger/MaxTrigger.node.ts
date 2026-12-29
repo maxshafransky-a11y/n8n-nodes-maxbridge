@@ -13,6 +13,7 @@ import type {
 } from 'n8n-workflow';
 import { NodeConnectionTypes, NodeOperationError, ObservableObject, randomString, sleep } from 'n8n-workflow';
 
+import { migrationNotice } from '../Max/descriptions/shared';
 import { extractMaxStatusCode, hasMaxErrorCode, toMaxNodeApiError } from '../Max/errors/maxApiError';
 import type { MaxApiCredentialsShape } from '../Max/transport/maxApiRequest';
 import { maxApiRequest } from '../Max/transport/maxApiRequest';
@@ -54,6 +55,19 @@ function triggerField(ctx: IHookFunctions | IWebhookFunctions, field: 'webhookPa
 function triggerEvents(ctx: IHookFunctions | IWebhookFunctions): string[] {
 	const field = getMaxTriggerNode(ctx).typeVersion >= 2 ? 'events' : 'updateTypes';
 	return ctx.getNodeParameter(field, []) as string[];
+}
+
+// Preserve the saved parameter names and the empty (all events) filter on both versions.
+function eventFilter(version: 1 | 2): INodeProperties {
+	return {
+		displayName: version === 1 ? 'Update Types' : 'Events',
+		name: version === 1 ? 'updateTypes' : 'events',
+		type: 'multiOptions',
+		options: UPDATE_TYPES,
+		default: [],
+		description: 'Leave empty to receive all events, or choose the events this webhook should receive',
+		displayOptions: { show: { '@version': [version] } },
+	};
 }
 
 const webhookPathField: INodeProperties = {
@@ -355,6 +369,7 @@ export class MaxTrigger implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'MAX Bridge Trigger',
 		name: 'maxTrigger',
+		documentationUrl: 'https://github.com/maxshafransky-a11y/n8n-nodes-maxbridge#readme',
 		icon: {
 			light: 'file:../../icons/max.svg',
 			dark: 'file:../../icons/max.dark.svg',
@@ -385,15 +400,8 @@ export class MaxTrigger implements INodeType {
 			},
 		],
 		properties: [
-			{
-				displayName: 'Update Types',
-				name: 'updateTypes',
-				type: 'multiOptions',
-				options: UPDATE_TYPES,
-				default: [],
-				description: 'Optional update type filters for the registered webhook',
-				displayOptions: { show: { '@version': [1] } },
-			},
+			migrationNotice,
+			eventFilter(1),
 			{
 				...webhookPathField,
 				displayOptions: { show: { '@version': [1] } },
@@ -402,15 +410,7 @@ export class MaxTrigger implements INodeType {
 				...webhookSecretField,
 				displayOptions: { show: { '@version': [1] } },
 			},
-			{
-				displayName: 'Events',
-				name: 'events',
-				type: 'multiOptions',
-				options: UPDATE_TYPES,
-				default: [],
-				description: 'Optional update type filters for the registered webhook',
-				displayOptions: { show: { '@version': [2] } },
-			},
+			eventFilter(2),
 			{
 				displayName: 'Additional Fields',
 				name: 'additionalFields',
